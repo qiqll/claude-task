@@ -42,19 +42,22 @@
 
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
-| — | 暂无 | | | | |
+| T-017 | ~~基于 CHANGELOG 写 0.3.2–0.3.13 合并发布说明草稿~~ | 推广 | 已取消 | — | 2026-12-03 需求方要求能自动提交的直接提交：已直接用 CHANGELOG 0.3.2–0.3.13 原文发布 https://github.com/qiqll/claude-task/releases/tag/v0.3.13 |
+| T-018 | 把 README、README.zh-CN、落地页 `docs/index.html`、`docs/promo/messaging.md`、`posts.md` 同步到 0.3.13 能力，且不越过 messaging.md「诚实边界」 | 推广 | 待开始 | — | 验收：逐项列出 0.3.1 之后的用户可见能力（调度员禁写 hook、心跳、待验证迹象排序、衍生任务规则等）在各文件的覆盖情况，缺的补上；版本号 / 安装命令一致；中英两版内容对齐（AI 拟，可改） |
+| T-019 | 写 demo GIF 录制工具：vhs tape + 一键生成演示沙盒项目的脚本，一条命令录出 20–40s GIF | 推广 | 待开始 | — | 演示流程：`/task:add` 两三条 → `/task:loop` → 面板任务从进行中变待验证。验收：`docs/promo/demo/` 下有脚本 + tape + README，沙盒生成脚本可在临时目录跑通（不依赖真实 Claude 会话的部分有自测）；实际录制 → H-002（AI 拟，可改） |
 
 ## P1 — 重要
 
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
-| — | 暂无 | | | | |
+| T-020 | 按 2026-12-03 渠道核实调研更新 `docs/promo/LAUNCH.md` §6 收录 / 推广渠道表（提交方式、门槛、核实状态、日期） | 推广 | 待开始 | — | 输入：`docs/promo/channels-research-2026-12-03.md`（已落盘）。注意旧表中「上架后进 Discover」不成立、claude-plugins.dev 疑似下线、awesome-claude-code 门槛为 14 天或 100 star。验收：§6 每个渠道有具体 URL、门槛、核实状态和核实日期，与调研文件一致（AI 拟，可改） |
+| T-021 | 为各收录渠道准备可直接粘贴的提交材料 `docs/promo/submissions.md`（官方目录表单、claudemarketplaces.com、awesome-claude-code 表单、composio-community/awesome-claude-plugins PR、HelloGitHub、阮一峰周刊、Console.dev、DevHunt 等） | 推广 | 待开始 | T-020 | 迁移并更新 posts.md 末尾「提交到列表」一节。验收：T-020 表中每个被动收录渠道都有一节，字段名与渠道表单一致，描述用 0.3.13 口径（AI 拟，可改） |
 
 ## P2 — 增强 / 技术债
 
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
-| — | 暂无 | | | | |
+| T-022 | 写推广一周排期表 + 各渠道 `?ref=` 来源参数 + star / 安装数周记录模板，含定期存档 GitHub Traffic（clones/views/referrers 只保留 14 天）的 `gh api` 脚本 | 推广 | 待开始 | T-020 | 验收：`docs/promo/LAUNCH.md` 新增排期与追踪一节，每个主动渠道有日期、文案出处、ref 参数（AI 拟，可改） |
 
 ## P3 — 想法池
 
@@ -81,11 +84,15 @@
 | 编号 | 描述 | 阻塞的任务 | 状态 |
 |------|------|-----------|------|
 | H-001 | 用全屏布局（`CLAUDE_CODE_NO_FLICKER=1 claude`，终端 ≥110 列）重开会话，`/task-dash` 确认面板停靠在右侧 | T-001 | 已解决（2026-11-16 需求方确认右侧停靠正常） |
+| H-002 | 用 T-019 的脚本录制 demo GIF（≤5MB）提交到 `docs/assets/demo.gif`，取消 README 两版顶部注释 | H-005（前置：T-019） | 待处理 |
+| H-003 | 推送 tag v0.3.13 并发布 Release | — | 已解决（2026-12-03 AI 经需求方授权代为发布） |
+| H-004 | 按 T-021 材料提交被动收录渠道：Anthropic 官方目录（付费账号）、claudemarketplaces.com（先搜是否已收录）、awesome-claude-code Issue 表单（须真人、只试一次）（composio-community PR 已由 AI 提交：https://github.com/composio-community/awesome-claude-plugins/pull/901 ，该仓库 691 个 PR 未合，收录概率低） | —（前置：T-021） | 待处理 |
+| H-005 | 按 T-022 排期在各渠道发帖 / 投稿，并记录数据 | —（前置：T-018、T-022、H-002） | 待处理 |
 
 ---
 
 ## ID 分配规则
 
 - 格式 `T-NNN`，三位数字，全局递增，**永不复用**（即使任务取消）
-- 下一个可用 ID：**T-017**（AI 录入后须更新此行）
-- 人工阻塞事项用 `H-NNN`，下一个可用：**H-002**
+- 下一个可用 ID：**T-023**（AI 录入后须更新此行）
+- 人工阻塞事项用 `H-NNN`，下一个可用：**H-006**
