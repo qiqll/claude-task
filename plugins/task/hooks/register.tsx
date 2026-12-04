@@ -3,10 +3,16 @@ import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { AgentRow, PoolFiles, Snapshot, Task } from '../types'
 import {
+  autoClearDue,
+  autoClearLimit,
   buildSnapshot,
+  CLEAR_INSTRUCTIONS,
+  clearDigest,
+  clearInstructions,
   cellWidth,
   clauseAcceptance,
   dispatcherForbidden,
+  dispatcherWaiting,
   duration,
   isOpenHumanBlock,
   loopStatusOf,
@@ -367,6 +373,7 @@ function ensureTicking($: EngineInterface) {
   ticker = $.clock.every(REFRESH_MS, () => {
     lastTickAt = Date.now()
     void refresh($)
+    void maybeAutoClear($)
   })
 }
 
@@ -977,7 +984,7 @@ function editedPaths(e: { tool: string }): string[] {
 /** Only the last stretch of run.log decides the loop's state; the log only grows. */
 const RUN_LOG_TAIL = 65_536
 
-/** A `/task:loop` turn (start, resume or tick) names this session the dispatcher, so other sessions go unguarded. */
+/** A `/task:loop` turn or Skill call (start, resume or tick) names this session the dispatcher, so other sessions go unguarded. */
 async function claimDispatcher($: EngineInterface, text: string) {
   if (!/^\s*\/task:loop(\s|$)/.test(text)) return
   const root = await findRoot($, await $.clock.now())
@@ -1015,9 +1022,57 @@ async function dispatcherDenial($: EngineInterface, path: string): Promise<strin
   return L.dispatcherDeny(rel)
 }
 
+// ---------------------------------------------------------------- dispatcher auto clear
+
+/** The module's options, for the timer's checks. */
+let pluginOptions: PluginOptions = {}
+/** A main turn ended since the last check, so the conversation may have grown. */
+let clearPending = false
+let clearing = false
+
+/** The pool as it reads now, and whether this session is the loop's recorded dispatcher; null without a pool. */
+async function dispatcherState($: EngineInterface, now: number): Promise<{ snap: Snapshot; isDispatcher: boolean } | null> {
+  const root = await findRoot($, now)
+  if (!root) return null
+  const [files, dispatcher, id] = await Promise.all([readPool($, root), readText($, `${root}/.claude/auto/dispatcher`), $.session.id()])
+  return { snap: buildSnapshot(root, files, now), isDispatcher: !!dispatcher?.trim() && dispatcher.trim() === id }
+}
+
+/**
+ * Between turns, compacts the dispatcher's conversation once it has grown past
+ * `autoClear`, telling the summarizer to open with a digest of the pool and keep
+ * only what is not in files: the loop keeps its state in files, and a long-lived
+ * dispatcher otherwise only grows. Checked once per ended turn. (A plugin's own
+ * compaction skips its own session.compact hook, so the digest rides the instructions.)
+ */
+async function maybeAutoClear($: EngineInterface) {
+  if (!clearPending || clearing || (await read($, busyTurn))) return
+  clearing = true
+  clearPending = false
+  try {
+    const limit = autoClearLimit(pluginOptions.autoClear)
+    if (limit === null) return
+    const now = await $.clock.now()
+    const [state, usage] = await Promise.all([dispatcherState($, now), $.session.usage()])
+    if (!state) return
+    const { tokens, window } = usage.context
+    if (!autoClearDue({ loop: state.snap.loop, current: state.snap.current, isDispatcher: state.isDispatcher, tokens, window, limit })) return
+    const digest = clearDigest(state.snap, tokens ?? 0, now)
+    const { skip } = await $.session.compact({ instructions: clearInstructions(digest) })
+    if (skip) return
+    await currentStrings($)
+    $.ui.toast(L.autoCleared(Math.round((tokens ?? 0) / 1000)))
+  } catch {
+    // A turn began meanwhile (compact refuses mid-turn): the next ended turn checks again.
+  } finally {
+    clearing = false
+  }
+}
+
 // ---------------------------------------------------------------- hooks
 
 export const register: Register = (on, options) => {
+  pluginOptions = options
   on('session.start', async ($, e, next) => {
     await ensureLang($, options, { force: true, quick: true })
     await $.command.register({
@@ -1071,9 +1126,25 @@ export const register: Register = (on, options) => {
     // Cleared before the answer settles: the next prompt starts its own turn.
     await turnEnded($, e.turnId, e.agentId).catch(() => undefined)
     const ran = await next(e)
+    if (!e.agentId) clearPending = true
     ensureTicking($)
     void refresh($)
     return ran
+  })
+
+  // The engine's own compaction (its threshold, or the person's /compact) of a dispatcher's conversation ends
+  // with the same digest; at the threshold, with nothing pending outside files, the summary keeps only the rest.
+  on('session.compact', async ($, e, next) => {
+    if (e.agentId || (e.trigger !== 'auto' && e.trigger !== 'manual')) return next(e)
+    const now = await $.clock.now()
+    const state = await dispatcherState($, now).catch(() => null)
+    const loop = state?.snap.loop
+    if (!state?.isDispatcher || (loop !== 'running' && loop !== 'waiting')) return next(e)
+    const lean = e.trigger === 'auto' && dispatcherWaiting(state.snap.current)
+    const done = await next(lean ? { ...e, instructions: CLEAR_INSTRUCTIONS } : e)
+    if (done.skip) return done
+    const digest = clearDigest(state.snap, done.tokensBefore ?? 0, now)
+    return { ...done, messages: [...done.messages, { role: 'user' as const, text: digest, toolUses: [] }] }
   })
 
   // Subagents (the worker, reviewers) carry agentId and edit freely; only the main loop is checked.
@@ -1084,6 +1155,15 @@ export const register: Register = (on, options) => {
     }
     return next(e)
   })
+
+  // `开始` / `继续` reach the loop through the Skill tool rather than a typed /task:loop: that names the dispatcher too.
+  on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
+    const input = e as unknown as { skill?: unknown; args?: unknown }
+    if (!e.agentId && input.skill === 'task:loop') {
+      await claimDispatcher($, `/task:loop ${typeof input.args === 'string' ? input.args : ''}`).catch(() => undefined)
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
     const input = e as unknown as { name?: string; description?: string }

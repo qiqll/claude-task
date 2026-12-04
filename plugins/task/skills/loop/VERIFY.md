@@ -22,12 +22,12 @@
 **公共条件**（全部满足才继续往下判）：
 
 - 测试检查结果是 `PASS`（`PASS_PREEXISTING` 不行）。
-- `check_test_weakening.sh` 退出码 0 且**没有任何 WARN**（只改测试的 diff 最容易把测试改弱，有理由的 WARN 也不行）。
-- 未命中高风险区域；本轮没往「待决策」表加行；报告 `ASSUMPTIONS` 为 `—`。
+- `check_test_weakening.sh` 退出码 0 且**没有任何 WARN**（即 `accept_checks.sh` 输出 `WEAKEN OK`；只改测试的 diff 最容易把测试改弱，有理由的 WARN 也不行）。
+- 未命中高风险区域（`RISK NONE`）；本轮没往「待决策」表加行；报告 `ASSUMPTIONS` 为 `—`。
 
 **再满足下面任一条**，就免人工验收：
 
-- **(a) 只动测试**：`git diff --name-only <start> HEAD` 的每个路径都匹配 `(^|/)(tests?|__tests__)/`、`_test\.`、`\.test\.`、`\.spec\.`、`(^|/)test_[^/]*$`、`conftest\.py$`，且没有 `.yaml` / `.yml` / `.json` 文件（测试目录里的它们常是契约或配置）。文档、README、CHANGELOG 不算：它们是给人看的。
+- **(a) 只动测试**：`git diff --name-only <start> HEAD` 的每个路径都匹配 `(^|/)(tests?|__tests__)/`、`_test\.`、`\.test\.`、`\.spec\.`、`(^|/)test_[^/]*$`、`conftest\.py$`，且没有 `.yaml` / `.yml` / `.json` 文件（测试目录里的它们常是契约或配置）。文档、README、CHANGELOG 不算：它们是给人看的。loop 里 `accept_checks.sh` 的 `ONLY_TESTS yes` 就是按这条判的。
 - **(b) 录入时标了免验**：备注含 `验收方式：自动`，优先级是 P2 / P3，报告 `ACCEPTANCE` 来源是 `backlog`，**并且**备注里的 `验收：` 子句不带「AI 拟」标记——验收标准必须是需求方给的（或需求方改过、去掉了标记），免验才由机器说了算。验收标准是 AI 拟的，就照常进待验证（到期仍会默认通过）。
 
 命中 → 结论 `已完成`，按第 4 节归档，关闭方式 `自动验收（规则 a）` / `自动验收（规则 b）`；`run.log` 结束行写 `DONE→已完成（自动验收）`；简报照发，但不发通知。不命中 → 照常进 `待验证`。

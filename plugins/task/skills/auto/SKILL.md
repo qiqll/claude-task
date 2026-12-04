@@ -49,6 +49,7 @@ argument-hint: "T-0NN（必填，由调度员指定）"
 
 遵循项目 `CLAUDE.md` 与开发指南（如有）。大型 registry / sprint 文档只 Grep 定位读片段。
 
+- **省上下文**：你的上下文要撑完整个任务。自己跑测试时用安静模式（如 `pytest -q --tb=short`），输出长就只看尾部（`… 2>&1 | tail -40`；这只限你自己看，报告里的 `TEST_CMD` 仍按第 6 条硬约束写）。要扫很多文件才能定位时派 `Explore` 子 agent 去找，只拿结论；不要整篇 Read 大文件，先 Grep 定位再按行读。
 - 若环境里有对应的专业 agent 就派发（schema/迁移 → `database-performance-expert`；新模块 / 5+ 文件重构 → `software-architect`；新前端页面 → `elite-ui-ux-designer`），没有就自己按同样标准做；项目 `CLAUDE.md` 有调度规则的以项目为准。
 - **范围收敛**：只做本任务。顺手发现的问题不要顺手修 —— 写进报告 `DERIVED`。
 - 每完成一个逻辑单元就 commit（只 add 自己改的文件），message 带任务 ID。

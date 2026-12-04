@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { cellWidth } from './data'
 import { BACKLOG, CURRENT, PROGRESS, RUN_LOG } from './fixtures'
@@ -904,4 +904,107 @@ test('a 待验证 card shows how to verify and when it passes by default; those 
   await ui.press({ key: 'task:T-111' })
   expect(await ui.find({ key: 'field:T-111:howToVerify' })).toBeUndefined()
   await ui.unmount()
+})
+
+test('a dispatcher past the limit is compacted to a digest plus what is not in files; other sessions and phases are left alone', async ($, on) => {
+  const files: Record<string, string> = { ...FILES, '/proj/.claude/auto/dispatcher': 'me\n' }
+  const toasts: string[] = []
+  const core: { trigger: string; instructions: string }[] = []
+  let tokens = 120_000
+  let session = 'me'
+  const clock = mock.clock(on, { now: new Date(2026, 10, 15, 12, 0, 0).getTime() })
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('session.id', () => ({ value: session }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { tokens, window: 200_000 }, rateLimits: [] } as never }))
+  on('session.compact', (_$, e) => {
+    core.push({ trigger: e.trigger, instructions: e.instructions ?? '' })
+    return { messages: [{ role: 'user' as const, text: 'summary', toolUses: [] }], tokensBefore: 150_000 }
+  })
+  on('fs.exists', (_$, e) => ({ value: e.path in files }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', (_$, e) => (files[e.path] === undefined ? { deny: 'ENOENT' } : { value: files[e.path]! }))
+  on('process.run', () => ({ deny: 'not macOS' }))
+  on('env.get', (_$, e) => ({ value: e.name === 'LANG' ? 'zh_CN.UTF-8' : undefined }))
+  on('agent.list', () => ({ value: [] }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.toast', (_$, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  on('command.register', () => ({ value: undefined }))
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const done = { answer: '', durationMs: 1000, isAborted: false, reason: 'answer' as const }
+  const cleared = () => toasts.filter(t => t.includes('调度员上下文已自动清理'))
+  const turn = async (id: string) => {
+    await $.turn.start({ text: '', turnId: id })
+    await $.turn.complete({ ...done, turnId: id })
+    await clock.advance(5000)
+  }
+
+  // A turn ends with the context past the limit: the next tick compacts once, keeping only what is not in files.
+  await turn('t1')
+  expect(core).toHaveLength(1)
+  // The digest rides the instructions: a plugin's own compaction does not pass its own hook.
+  expect(core[0]!.instructions).toContain('只保留：需求方在对话里交代过')
+  expect(core[0]!.instructions).toContain('原样照抄')
+  expect(core[0]!.instructions).toContain('约 120k token')
+  expect(core[0]!.instructions).toContain('当前任务：T-071')
+  expect(core[0]!.instructions).toContain('resume-after-clear')
+  expect(cleared()).toEqual([expect.stringContaining('约 120k token')])
+  await clock.advance(10_000)
+  expect(core).toHaveLength(1)
+
+  // Under the limit, in another session, mid-turn or mid-acceptance: nothing.
+  tokens = 50_000
+  await turn('t2')
+  tokens = 150_000
+  session = 'other'
+  await turn('t3')
+  session = 'me'
+  await $.turn.start({ text: '', turnId: 't4' })
+  await clock.advance(5000)
+  files['/proj/.claude/auto/current'] = CURRENT.replace('phase=running', 'phase=accepting')
+  await $.turn.complete({ ...done, turnId: 't4' })
+  await clock.advance(5000)
+  expect(core).toHaveLength(1)
+
+  // The engine's own compaction of the dispatcher also ends with the digest; mid-acceptance it keeps its own instructions.
+  const msg = { role: 'user' as const, text: 'old', toolUses: [] }
+  const auto = await $.session.compact({ trigger: 'auto', messages: [msg] } as never)
+  expect(core.at(-1)).toEqual({ trigger: 'auto', instructions: '' })
+  expect(auto.messages!.map(m => m.text)).toEqual(['summary', expect.stringContaining('约 150k token')])
+  files['/proj/.claude/auto/current'] = CURRENT
+  await $.session.compact({ trigger: 'auto', messages: [msg] } as never)
+  expect(core.at(-1)!.instructions).toContain('只保留')
+  // Another session's compaction is its own.
+  session = 'other'
+  const theirs = await $.session.compact({ trigger: 'auto', messages: [msg] } as never)
+  expect(theirs.messages!.map(m => m.text)).toEqual(['summary'])
+})
+
+test('the loop started through the Skill tool names its session the dispatcher; a subagent or another skill does not', async ($, on) => {
+  const files: Record<string, string> = { ...FILES }
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('session.id', () => ({ value: 'me' }))
+  on('clock.now', () => ({ value: new Date(2026, 10, 15, 12, 0, 0).getTime() }))
+  on('fs.exists', (_$, e) => ({ value: e.path in files || e.path === '/proj/.claude/auto' }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', (_$, e) => (files[e.path] === undefined ? { deny: 'ENOENT' } : { value: files[e.path]! }))
+  on('fs.write', (_$, e) => {
+    files[e.path] = e.text
+    return { value: undefined }
+  })
+  on('process.run', () => ({ deny: 'not macOS' }))
+  on('env.get', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('tool.call', () => ({ result: {} as never }))
+  const skill = (name: string, agentId?: string) => $.tool.call({ tool: 'Skill', skill: name, args: '', ...(agentId ? { agentId } : {}) } as never)
+  await skill('loop')
+  await skill('task:loop', 'worker-1')
+  expect(files['/proj/.claude/auto/dispatcher']).toBeUndefined()
+  await skill('task:loop')
+  expect(files['/proj/.claude/auto/dispatcher']).toBe('me\n')
 })

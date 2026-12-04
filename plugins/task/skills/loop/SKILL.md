@@ -1,8 +1,8 @@
 ---
 name: loop
-description: "自动任务循环调度员 — 主会话只做调度：合并 inbox 投递 → 挑任务 → 派后台 worker（/task:auto，全新上下文）→ 机器验收 → 回写 backlog → 派下一个，直到池空或触发停机条件。需求方随时可在会话里插话或用 qtask 投递。Usage: /task:loop [max=10] [hours=8] | /task:loop tick"
+description: "自动任务循环调度员 — 主会话只做调度：合并 inbox 投递 → 挑任务 → 派后台 worker（/task:auto，全新上下文）→ 机器验收 → 回写 backlog → 派下一个，直到池空或触发停机条件。需求方随时可在会话里插话或用 qtask 投递。Usage: /task:loop [max=10] [hours=8] | /task:loop tick | /task:loop resume-after-clear"
 user-invocable: true
-argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默认 8] | tick（心跳，内部用）"
+argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默认 8] | tick（心跳，内部用）| resume-after-clear（插件清理上下文后，内部用）"
 ---
 
 # 自动任务循环 · 调度员
@@ -11,9 +11,18 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 **插件钩子兜底**：循环运行或等待任务时（有 `current` 且非 `halted`，或 `run.log` 最后是 `START` 且无 `STOP` 文件；3 小时无活动视为疑似中断、不再拦），调度员会话（最近一次跑 `/task:loop` 的会话，记在 `.claude/auto/dispatcher`）对项目内文件的 Edit / Write / MultiEdit / NotebookEdit 以及 MCP filesystem 写工具会被拒绝，只放行 `.claude/backlog.md`、`dev-plan.md`、`dev-progress.md`、`.claude/inbox/`、`.claude/auto/`、`.claude/worktrees/`、`.gitignore`（项目外的文件不管，别的会话也不管）。被拒就按提示把活录成任务交给 worker，**不要改用 Bash 绕过**；需求方坚持要你立刻手改时，先请需求方说「立刻停」（`phase=halted` 后钩子放行）。worker 和其他子代理不受限。
 
-`$SK` = `${CLAUDE_PLUGIN_ROOT}/skills/loop`（含 `verify_tests.sh`、`check_test_weakening.sh`、`worker_progress.sh`、`notify.sh`）。
+**上下文自动清理**：调度员会话长驻，上下文只增不减。插件在本会话两个回合之间检查：循环在跑或等待、本会话是调度员、你只是在等（无 current，或 `phase=running` / `review_pending`），且上下文超过阈值（插件设置 `autoClear`，默认 100k token，`off` 关闭）→ 自动压缩，摘要只留一份状态摘要和尚未落盘的事项。之后收到任何消息，按摘要提示用 Skill 调用 `task:loop`（参数 `resume-after-clear`）。所以**要记住的东西一律写进文件**（current / backlog / inbox / run.log），不要只留在对话里。
 
-**待验证规则**在 `$SK/VERIFY.md`（自动验收、到期默认通过、归档、打回重开），下文写「按 VERIFY §N」的地方 Read 它照做。
+`$SK` = `${CLAUDE_PLUGIN_ROOT}/skills/loop`（含 `tick.sh`、`accept_checks.sh`、`verify_tests.sh`、`check_test_weakening.sh`、`worker_progress.sh`、`notify.sh`）。
+
+不常走的分支拆在旁边的文件里，**走到时才 Read**，下文写「按 X §N」的地方照做：
+
+| 文件 | 内容 |
+|------|------|
+| `$SK/VERIFY.md` | 待验证规则：自动验收、到期默认通过、归档、打回重开 |
+| `$SK/RECOVERY.md` | 恢复现场、补齐基础设施、待决策章节模板 |
+| `$SK/OUTCOMES.md` | 非 DONE 结果、回滚、衍生任务录入 |
+| `$SK/WATCHDOG.md` | 看门狗：worker 停滞时怎么判断和处置 |
 
 | 文件 | 谁写 | 作用 |
 |------|------|------|
@@ -24,7 +33,8 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `.claude/auto/STOP` | 需求方 / 调度员 | 存在 = 当前任务做完后停机 |
 | `.claude/auto/notified` | `notify.sh` | 已发通知的去重键（不用手动维护） |
 | `.claude/auto/dispatcher` | 插件钩子 | 调度员会话 id（不用手动维护） |
-| `.claude/auto/verify-checked` | 调度员 | 当天已做过待验证到期检查的日期 |
+| `.claude/auto/verify-checked` | 调度员 | 当天已做过待验证到期检查的日期（`date +%F`） |
+| `.claude/auto/idle-sig` | `tick.sh --mark-idle` | 进入空闲时 backlog / dev-plan 的指纹；没变心跳就不唤醒你 |
 
 **`current` 字段**：`task=T-0NN` `nonce=<8位随机hex>` `phase=<见下>` `start_sha=` `dirty=<开工时 git status --porcelain 的路径，逗号分隔>` `started=<epoch>` `worker=worker-T-0NN` `output=<output 文件路径>` `nudged=<看门狗催促时间 epoch，未催促则无此行>` `watch_ok=<看门狗判定正常的时间 epoch，同上>` `run_started=<本次 /task:loop 启动 epoch>` `max=` `hours=` `done=<本次已交付数>` `noprog=<连续无进展数>`。
 没有 current 时，`run_started/max/hours/done/noprog` 记在 `.claude/auto/session`（同格式），派发时拷进 current。
@@ -32,7 +42,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 **phase 状态机**：`running` →（报告到达）`accepting` →（结论已定）`accepted` →（backlog 已提交）删除 current。另有 `review_pending`（等 worker 按代审查结果修复）、`halted`（需求方喊立刻停）。
 **每次进入验收前都先读 current**：报告的 `TASK` / `NONCE` 与 current 不一致、或 phase 不是 `running`/`review_pending` → 这是迟到或重复的通知，**直接丢弃，什么都不做**。这是防止重复验收、误回滚下一个 worker 的唯一闸门。
 
-**输入：** $ARGUMENTS —— 为 `tick` 时走「心跳」一节；否则是启动 / 恢复。
+**输入：** $ARGUMENTS —— 以 `tick` 开头时走「心跳」一节；为 `resume-after-clear` 时走「清理后接续」一节；否则是启动 / 恢复。
 
 ---
 
@@ -42,17 +52,14 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    - `.claude/backlog.md` 存在（否则提示 `/task:init`）。
    - `git branch --show-current` 不是 `master` / `main`，且不是 detached HEAD。
    - `git status --porcelain .claude/backlog.md .claude/dev-plan.md .claude/dev-progress.md` 为空。不为空说明需求方正在手改 → 提示「请先提交或撤销你对 backlog/dev-plan 的修改（我不会替你提交草稿）」，结束。
-2. **恢复现场**（必须在任何 commit 之前）：
-   - current 不存在 → 跳过。
-   - `phase=accepted` → 验收结论已定只差落盘：按 C4 补完（backlog 已含结论就只删 current + 写 run.log；结论是 `已完成` 时「已含」按 VERIFY §4 末尾判定）。
-   - `phase=halted` → 上次被叫停：向需求方复述断点与半成品文件清单，问是继续这个任务（重新派发，带断点）还是放回队列。**不回滚**。
-   - `phase=running`/`review_pending`/`accepting` → 若该 worker 在本会话仍在运行（ListAgents 能看到且 busy），等它；否则读 output 文件找本 nonce 的报告（见心跳），有就进 C，没有就按 `FAILED（中断）` 进 C。
-   - backlog 里有 `进行中` 但没有 current → 改回 `待开始`，备注追加「自动循环接管」。
-3. **补齐基础设施**（缺什么补什么，单独 commit）：
-   - `mkdir -p .claude/inbox/.merged .claude/auto`；`git check-ignore -q .claude/inbox/x && git check-ignore -q .claude/auto/x` 不成立 → 向 `.gitignore` 追加两行，commit `chore: 忽略自动循环运行目录`。
-   - backlog 若没有「待决策」章节 / 状态，按文末模板补，commit。
+2. **恢复现场**（必须在任何 commit 之前）：current 不存在、且 backlog 里没有 `进行中` → 跳过；否则 Read `$SK/RECOVERY.md` 按 §1 处理。
+3. **补齐基础设施**：`.claude/inbox/.merged`、`.claude/auto` 都在，`git check-ignore -q .claude/inbox/x && git check-ignore -q .claude/auto/x` 成立，backlog 有「待决策」章节 → 跳过；否则按 RECOVERY §2 补（单独 commit）。
 4. 删除 `STOP`。写 `.claude/auto/session`：`run_started=now max=<默认10> hours=<默认8> done=0 noprog=<沿用旧 session 的值，无则 0>`。`run.log` 追加 `<时间> | START | max=… hours=…`。
-5. **心跳**：CronList 查是否已有 prompt 为 `/task:loop tick` 的任务；没有则 CronCreate `cron: "7,27,47 * * * *"`、`prompt: "/task:loop tick"`、`recurring: true`（会话级，7 天自动过期）。
+5. **心跳**：CronList 查有没有本项目的心跳（prompt 含 `<项目根>` 和 `tick.sh`）；有就跳过。旧版的 `/task:loop tick` 心跳先 CronDelete。没有则 CronCreate `cron: "7,27,47 * * * *"`、`recurring: true`（会话级，7 天自动过期），prompt 用绝对路径填好：
+   ```
+   task 心跳：运行 cd '<项目根>' && bash '<$SK 的绝对路径>/tick.sh'。输出以 NOOP 开头 → 只回复「·」，不做别的；否则用 Skill 工具调用 task:loop，参数是「tick 」加上 tick.sh 的整行输出。
+   ```
+   心跳先由 `tick.sh` 做机器判定，大多数时候（worker 正常在跑、池空等投递）不用加载本技能。
 6. 告诉需求方：**循环运行期间本工作区归循环独占**——不要在这个 worktree 里手工 commit / 切分支；要并行干活请用别的 worktree。然后进入 B。
 
 ## B. 调度一轮
@@ -68,7 +75,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
      - 其他状态（`待开始` / `打回` / `进行中` 等）且答复是「通过」类（多半是 `qtask --pass` 的快照过期）→ 按 VERIFY §5 末行跳过，不挂待决策、不通知。
      - 找不到 / 无法判断 → 原文挂进「待决策」表问需求方，不猜（按「通知需求方」发通知，去重键用 inbox 文件名）。
    - 处理完的文件移到 `.claude/inbox/.merged/`。有改动就 commit `docs(task): 合并投递 <ID 列表>`（带 `dev-progress.md`，若归档 / 重开改了它）。
-   - **待验证到期检查**：按 VERIFY §3（当天做过就跳过）。预告的、关闭的在本回合输出里各列一行。
+   - **待验证到期检查**：按 VERIFY §3（当天做过就跳过）。做完写 `date +%F` 到 `.claude/auto/verify-checked`；超时配置为 `0` 整节跳过时也写，否则心跳每次都会叫醒你。预告的、关闭的在本回合输出里各列一行。
 4. **挑任务**，规则同 `${CLAUDE_PLUGIN_ROOT}/skills/next/SKILL.md` Step 1（Read 它），额外：
    - 跳过 `待决策` / `阻塞` / `待验证` / `已完成`，以及「自动失败×2」的、**仍在 P3 表里**且备注含「AI 衍生 P3，只录不做」的。需求方已把它挪到 P0–P2 表（提级）却忘了删这句时，照常派发，开工登记时顺手把这句删掉。
    - `dev-plan.md` 当前批次里标「需需求方定 / 先不排」的任务 → 不派发，挪进「待决策」表（问题从 dev-plan 理由里抄），按「通知需求方」发通知（去重键 `T-0NN:待决策:plan`），然后继续挑。
@@ -92,40 +99,28 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 **C1. `RESULT: DONE` 的机器验收**（全部亲自跑，任一不过就降级）：
 
-| 检查 | 命令 | 不过的处理 |
-|------|------|-----------|
-| 提交归属 | `git log --format='%H %s' <start>..HEAD`：非空，且**每个**提交都在报告 `COMMITS` 里、message 含 `T-0NN` | 有不认识的提交 → **不回滚**，挂待决策「验收区间出现非本任务提交」，转 E（工作区独占被打破，等人处理） |
-| 没越界 | `git diff --name-only <start> HEAD` 不含 dirty 文件、不含 backlog/dev-plan/dev-progress | FAILED |
-| 没遗留 | `git status --porcelain` 对比 dirty，新增的脏文件 = worker 遗留 | 列出来，挂待决策「worker 遗留未提交改动：<文件>」，任务仍按其余检查定结论 |
-| 测试真过 | `bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900`，只看最后 15 行；Bash 工具 timeout 设 1000000。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对 | `PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → 走 C2 的 `GATE_PENDING_REVIEW` 同款流程：SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`（phase=`review_pending`），第二次仍 REJECT → FAILED；`FAIL_*` → FAILED |
-| 测试没改弱 | `bash $SK/check_test_weakening.sh <start>` | 退出码 2 → 当作有疑点；WARN 条目在 `TEST_CHANGES` 里都有理由 → 照常，备注加「⚠ 测试有改动：…」；有未说明的 → 待决策「测试改动需确认」 |
-| 高风险区域 | 改动路径命中 `migration\|alembic\|/models/\|auth\|security\|crypto\|secret\|billing\|quota\|pricing\|Dockerfile\|docker-compose\|nginx\|\.github/\|requirements.*\.txt`；`package.json` / `pyproject.toml` 只在 diff 触及依赖段（`dependencies` / `devDependencies` / `peerDependencies` / `[project.dependencies]` / `[tool.poetry.*dependencies]`）或 lock 文件变化时才算命中（只加 npm script 不算） | **一律**在备注加「⚠ 高风险区域改动：<路径>」；`ASSUMPTIONS` 不是 `—` → 待决策「高风险区域内的自选方案需确认」（commit 保留） |
+1. `bash $SK/accept_checks.sh .claude/auto/current '<报告 COMMITS 原文>'` —— 一次跑完提交归属、越界、遗留、测试改弱、高风险区域，只输出结论行：
+
+| 输出 | 处理 |
+|------|------|
+| `ATTRIB FOREIGN`（区间里有提交不在报告 `COMMITS` 里、或 message 不含 `T-0NN`） | **不回滚**，挂待决策「验收区间出现非本任务提交」，转 E（工作区独占被打破，等人处理） |
+| `ATTRIB EMPTY`（`<start>..HEAD` 没有提交） | FAILED（无提交） |
+| `SCOPE VIOLATION`（diff 含开工脏文件或 backlog / dev-plan / dev-progress） | FAILED |
+| `LEFTOVER <n>`（git status 相对 dirty 新增的脏文件 = worker 遗留） | 列出来，挂待决策「worker 遗留未提交改动：<文件>」，任务仍按其余检查定结论 |
+| `WEAKEN WARN` / `WEAKEN ERROR` | ERROR 当作有疑点；WARN 条目在 `TEST_CHANGES` 里都有理由 → 照常，备注加「⚠ 测试有改动：…」；有未说明的 → 待决策「测试改动需确认」 |
+| `RISK <n>`（路径命中 migration / auth / 计费 / Docker / CI / 依赖等；`package.json` / `pyproject.toml` 只在依赖段变化或 lock 文件变化时算） | **一律**在备注加「⚠ 高风险区域改动：<路径>」；`ASSUMPTIONS` 不是 `—` → 待决策「高风险区域内的自选方案需确认」（commit 保留） |
+| `ONLY_TESTS yes` / `no` | 供 VERIFY §2(a)「只动测试」判定 |
+| 退出码 2 | current 字段坏了：不判结论，挂待决策「验收脚本失败：<原样错误>」，转 E |
+
+2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900`，只看最后 15 行；Bash 工具 timeout 设 1000000。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程：SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`（phase=`review_pending`），第二次仍 REJECT → FAILED；`FAIL_*` → FAILED。
 
 **未修的 High / Critical**：报告 `DERIVED` 里有任何一条 `级别` 是 High / Critical（安全的和一般的都算），就不判自动验收，结论直接 `待验证`，备注加 `默认通过：否；⚠ 遗留未修 High/Critical：<条目一句话>`。这类问题必须由人看过，不能靠超时关掉。
 
 全过 → 先按 VERIFY §2 判自动验收：命中 → 结论 `已完成`（关闭方式 `自动验收（规则 a|b）`）；否则结论 `待验证`。两种都在备注追加「自动交付（日期）：commits …；验收：…；假设：…」；进待验证的再按 VERIFY §1 写 `待验证起` 与 `怎么验`（取报告 `VERIFY`，为 `—` 时写「怎么验：按验收标准」）。
 
-**C2. 其他结果：**
+**C2. 其他结果**（`RESULT` 不是 `DONE`，以及 FAILED / 超时 / 停滞 / 无报告）：Read `$SK/OUTCOMES.md` 按 §1 定结论；FAILED 类结论的回滚按 §2。
 
-| RESULT | 处理 |
-|--------|------|
-| `NEEDS_DECISION` | 结论 `待决策`，`DECISION` 原文写进待决策表 |
-| `BLOCKED` | 结论 `阻塞`，依赖列写原因；需人工操作的在「人工阻塞事项」开 `H-NNN` |
-| `BASELINE_RED` | 结论 `阻塞`（基线红：用例名）；把「修复基线 <用例>」按 C3 录入：P3 只录不做；不受层级上限约束，但仍要查重，命中已有条目时用那条的 ID。本任务的依赖列写这个 ID。然后挂待决策「基线红：<用例>，修复任务 T-x 是否提级」，按「通知需求方」发通知（去重键 `BASELINE:T-x`）。**不计 noprog**：同一个红基线连续卡住几个任务，原因只有一个，等需求方拍板即可，不该因此停机 |
-| `FAILED` / 超时 / 停滞 / 无报告 | **先分辨是不是基础设施中断**：worker 以 API 错误 / 连接重置 / 限流等 `failureReason` 停下且没交报告 → 不算任务失败：核对 `<start>..HEAD` 与遗留文件后，删掉 current 的 `nudged` / `watch_ok` 行，用 SendMessage 让同一个 worker 从断点续做（同一 nonce），每个任务最多续 2 次，`phase` 保持 `running`；第 3 次仍中断才按 FAILED 处理。其余情况见下方「回滚」。备注追加「自动失败×N：原因」；N≥2 → `阻塞`，否则回 `待开始`（下次派发带上失败原因）。noprog+1 |
-| `GATE_PENDING_REVIEW` | worker 派不了子 agent：写 `phase=review_pending`，你派 `code-reviewer`（没有该 agent 时用 `general-purpose` 子 agent 做只读审查）审 `<start>..HEAD`，把发现用 SendMessage 发给 `worker-T-0NN`，让它按 /task:auto Step 4 第 2 步继续并重新返回报告（同一 nonce）。结束回合等通知 |
-
-**回滚**（只在 FAILED 类结论时）：
-1. 同 C1「提交归属」核对：区间里有任何不属于本任务的提交 → **不回滚**，挂待决策，转 E。
-2. 列出 worker 遗留的未提交文件（对比 dirty），挂待决策「失败任务的遗留文件：<列表>，请决定去留」——**不自动删**。
-3. `git update-ref refs/auto-failed/T-0NN-<N> HEAD`，然后 `git reset --keep <start>`。`--keep` 报错就停手，转 E 并报告原样错误。两步都成功后 `run.log` 追加 `<时间> | T-0NN | ROLLBACK | refs/auto-failed/T-0NN-<N>`（面板据此算回滚率；没回滚的不写）。
-
-**C3. 衍生任务**（来自 `DERIVED`，由你录入，不是 worker）：
-- 层级 = 父任务备注里的「衍生层级」+1（无则父为 0）。**层级 > 2 不录**，只在简报里提一句。
-- 每个父任务最多录 3 条；先和 backlog 查重（同文件 + 同类问题），重复的追加到已有条目备注。
-- **优先级一律 P3**，备注「AI 衍生 P3，只录不做」：不排队、不派发。需求方想做时自己改优先级、删掉这句就行。worker 建议的优先级忽略。
-- **唯一例外：审查判定的 High / Critical 安全问题**。条件是条目的 `级别` 为 `安全 High` 或 `安全 Critical`，`来源` 是某条审查发现的编号（如 `security-analyst H2`、`review C1`），**并且**条目带了 `审查原文`，原文里写明了这个级别、问题也属于安全类。三条有一条对不上，就按 P3 录，并在简报里说明为什么不按例外处理。这类任务正常排队，优先级取 worker 建议，但不得高于父任务；备注加「安全衍生（High|Critical），排队」。没有审查编号的（worker 自己评的、同类缺陷推断出来的）一律按 P3 录。
-- 备注写「来源：衍生自 T-0NN（第 N 层）；衍生层级：N；验收：…」。状态 `待开始`。
+**C3. 衍生任务**（报告 `DERIVED` 不是 `—` 时）：按 OUTCOMES §3 录入。
 
 **C4. 落盘**（顺序不可换）：
 1. 写 `phase=accepted`，并把结论（最终状态 + 备注要点）写进 current 的 `verdict=` 行。
@@ -137,43 +132,36 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 ## D. 空闲
 
-池里没有可派的任务：输出简短状态（待决策 N 条及问题、待验证 N 条（最近的默认通过日）、阻塞 N 条），说明「新投递会在 20 分钟内被心跳发现，或直接跟我说」，结束回合。心跳保持。**不要自己找活干、不要发明需求。**
+池里没有可派的任务：跑 `bash $SK/tick.sh --mark-idle`（记下此刻池的指纹，池不变心跳就不再唤醒你）；输出简短状态（待决策 N 条及问题、待验证 N 条（最近的默认通过日）、阻塞 N 条），说明「新投递会在 20 分钟内被心跳发现，或直接跟我说」，结束回合。心跳保持。**不要自己找活干、不要发明需求。**
 
 ## E. 停机
 
-不再派发。CronDelete 心跳；`run.log` 追加 `<时间> | STOP | <原因>`；按「通知需求方」发通知（去重键 `STOP:<run_started>`，消息如「循环已停机：<原因>；待决策 N · 待验证 N」）；输出总结：本次交付列表、**待决策清单（问题 + 选项）**、阻塞清单、待验证数、`refs/auto-failed/*` 留存。STOP 文件保留到下次 `/task:loop`。
+不再派发。CronDelete 本项目的心跳（prompt 含 `tick.sh` 的那条，旧版 `/task:loop tick` 也删）；`run.log` 追加 `<时间> | STOP | <原因>`；按「通知需求方」发通知（去重键 `STOP:<run_started>`，消息如「循环已停机：<原因>；待决策 N · 待验证 N」）；输出总结：本次交付列表、**待决策清单（问题 + 选项）**、阻塞清单、待验证数、`refs/auto-failed/*` 留存。STOP 文件保留到下次 `/task:loop`。
 
-## 心跳（`/task:loop tick`）
+## 心跳（`/task:loop tick <tick.sh 输出>`）
 
-- `run.log` 不存在或最后一条是 `STOP` → 只回一句「循环未运行」。
-- 有 current：
-  - `phase=accepting/accepted` → 上次验收被打断：按 A2 对应分支续上。
-  - `phase=halted` → 静默。
-  - `phase=running/review_pending` → 用 `grep -c "NONCE: <nonce>" <output>` 判断报告是否已产出（口令只出现在 worker 的报告里，派发 prompt 用的是「报告口令：」，模板里是占位符，不会误中）。
-    - 已产出 → 从 output 提取该报告块，进 C（C0 闸门会挡掉已被处理过的）。
-    - 未产出：开工 ≥ 3 小时 → TaskStop 该 worker，按 `FAILED（超时）` 进 C。否则 `phase=running` 时走下面的**看门狗**；`review_pending` 不走（worker 在等审查结果，output 本来就不动）。
-- 无 current → inbox 有新文件或池里有可派任务 → 进 B；否则按 VERIFY §3 做到期检查（当天做过就跳过），然后静默。
-- 无事发生时只输出一行。
+心跳 prompt 先跑 `tick.sh`，输出 `NOOP` 时不会走到这里。走到这里说明它输出了 `ACT <原因>`（参数里带着整行；没带就自己跑一次 `bash $SK/tick.sh`，NOOP 就只回一行）。参数只有 `tick` 说明是旧版心跳：先按 A5 把它换成新心跳。
 
-### 看门狗：worker 还在推进吗
+| ACT 原因 | 你做 |
+|---------|------|
+| `resume`（phase=accepting / accepted，上次验收被打断） | 按 RECOVERY §1 对应分支续上 |
+| `phase`（current 的 phase 不认识） | 按 RECOVERY §1 处理 |
+| `report`（worker 报告已产出） | 从 output 提取本 nonce 的报告块，进 C（C0 闸门会挡掉已被处理过的） |
+| `timeout`（开工 ≥ 3 小时仍无报告） | TaskStop 该 worker，按 `FAILED（超时）` 进 C |
+| `watchdog` / `watchdog-stop` / `watchdog-error` | Read `$SK/WATCHDOG.md` 照做 |
+| `inbox`（有新投递） / `pool`（池自上次空闲后有变化） | 进 B |
+| `verify`（今天还没做待验证到期检查） | 按 VERIFY §3 做，写 `verify-checked`，然后静默（检查改了池的，下次心跳会以 `pool` 唤醒你） |
 
-进程活着不等于有进展：worker 可能卡在一个挂起的命令上，也可能反复试同一个修法。每次心跳跑 `bash $SK/worker_progress.sh .claude/auto/current`（只看文件时间戳，不读 transcript）：
+无事发生时只输出一行。
 
-| 输出 | 含义 | 你做 |
-|------|------|------|
-| `OK …` | output 在增长、工作区在变 | 静默 |
-| `IDLE …` | output ≥ 30 分钟没写入：卡在某一步或已挂 | 见下 |
-| `SPIN …` | output 在写，但工作区 ≥ 60 分钟没变（无新提交、无文件改动）：可能原地打转 | 见下 |
-| 退出码 2 | current 字段坏了 | 静默；run.log 记一条 WATCHDOG 行写明检测失败原因（同一任务同一原因只记一次），等 3 小时超时兜底 |
+## 清理后接续（`/task:loop resume-after-clear`）
 
-`IDLE` / `SPIN` 时：
-1. current 有 `watch_ok`，且距今 < 60 分钟 → 静默（上次已判定为正常的长步骤）。
-2. 没有 `nudged` → 跑 `bash $SK/worker_progress.sh --recent <output>`（摘出最近 15 条动作，**不要直接 tail / Read output**，那是整份 JSONL transcript），判断：
-   - 正常的长步骤（例如测试套件在跑、读大文件、子 agent 审查中）→ current 写 `watch_ok=<now>`，静默。
-   - 在重复同一类工具调用 / 同一个报错，或在做与任务无关的事 → SendMessage 给 `worker-T-0NN`：「看门狗：你已 <out/tree 分钟> 没有实质进展，最近在 <一句话概括>。换个思路；若确实做不下去，按 /task:auto 返回 `BLOCKED` 或 `NEEDS_DECISION` 报告（同一口令）。」current 写 `nudged=<now>`。
-   - 两种情况都在 `run.log` 追加 `<时间> | T-0NN | WATCHDOG | <脚本输出> | <正常/已催促>`。
-3. 已有 `nudged`，距今 ≥ 40 分钟仍是 `IDLE` / `SPIN` → TaskStop 该 worker，按 `FAILED（停滞：<脚本输出>）` 进 C。距今不足 40 分钟 → 静默。
-4. 脚本恢复 `OK` 时删掉 `nudged` / `watch_ok` 行，下次停滞重新计数。
+插件刚压缩了上下文，对话里只剩状态摘要（见开头「上下文自动清理」）。心跳、session 都还在，**不要重跑 A**。先读 `.claude/auto/current`（有的话）和 `session`，再按触发这一回合的那条消息处理：
+
+- worker 完成通知 → 进 C（C0 闸门照常核对 nonce）。
+- 心跳 prompt → 按它带的 tick.sh 输出走「心跳」一节。
+- 需求方说话 → 按「需求方在会话里说话时」。
+- 其他 / 判断不了 → 跑 `bash $SK/tick.sh`：`ACT` 按「心跳」一节，`NOOP` 只回一行当前状态。
 
 ## 通知需求方
 
@@ -213,20 +201,6 @@ worker 运行期间你**只写** `.claude/inbox/` 与 `.claude/auto/`，不改 b
 - 一次只跑一个 worker（共享工作区，并行会互相踩）。
 - 不发明需求：新任务只来自需求方投递和 worker 的 `DERIVED`（受 C3 上限约束）。
 - 主会话上下文只装报告和脚本尾部输出；需要看代码细节时派 agent 去看。
+- backlog 整篇 Read 只在挑任务（B4）时做；改某一行前先 `grep -n` 定位，Read 用 offset / limit 只读那几行再 Edit。
 - 循环运行期间主会话改不了项目代码（插件钩子拦截，见开头）；这是设计，不是故障。
 
----
-
-## 待决策章节模板
-
-```markdown
-## 待决策
-
-> 自动循环遇到需要你拍板的问题时挂在这里，然后跳去做别的任务。回答方式：在调度会话里直接说「T-0NN 选 A」，或终端 `qtask -d T-0NN "选 A，理由…"`（需先按 README 安装 qtask）。你答复后任务自动回到排队。
-
-| 任务 | 问题 | 选项（推荐在前） | 挂起时间 |
-|------|------|-----------------|---------|
-| — | 暂无 | | |
-```
-
-状态机表补一行：`| 待决策 | 自动循环遇到需你拍板的问题，已挂到「待决策」表，答复后回到待开始 | AI |`

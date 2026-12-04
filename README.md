@@ -38,6 +38,7 @@ Dump requirements into a backlog and walk away. A dispatcher hands each task to 
 - **Catches weakened tests.** Deleted cases, new skips and fewer assertions are detected automatically.
 - **The dispatcher doesn't write code.** While a loop runs, a plugin hook refuses the main session's edits to project files (the pool and run directories excepted), so the work goes to a worker and acceptance never means grading its own homework.
 - **Notices a stuck worker.** The heartbeat checks whether the worker is still writing output and still changing the repo. A worker that stalls is nudged once, then stopped and handled as a failure, instead of waiting for the 3-hour timeout.
+- **Keeps the dispatcher lean.** Heartbeats are checked by a script first, rare rules load on demand, and a dispatcher past `autoClear` (default 100k tokens) is compacted to a status digest between turns. See [below](#keeping-the-dispatchers-context-small).
 - **Asks first on high-risk choices.** Schema/migrations, auth/crypto, billing, data deletion, public APIs, deployment and dependencies: if there's more than one way to do it, it stops and lets you decide.
 - **Rolls back failures.** Failed changes are reverted and kept under `refs/auto-failed/*` for review. A task that fails twice is marked blocked.
 - **Stays off main and never pushes.** It stops on a `STOP` file, when the task or time budget runs out, or after three rounds without progress.
@@ -128,6 +129,14 @@ The loop sends a system notification when a task lands in "decision", "to verify
 |----------|--------|
 | `TASK_NOTIFY=off` | No notifications |
 | `TASK_NOTIFY_CMD="<command>"` | Another channel: the command gets the title and message appended as two arguments (your own ntfy / Slack script, say); it gets 10 seconds; don't end it with a `#` comment or `&` |
+
+### Keeping the dispatcher's context small
+
+Workers start fresh for every task and their context is dropped when they finish; the dispatcher session lives as long as the loop, so the plugin keeps it small:
+
+- **Quiet heartbeats.** Every 20 minutes the heartbeat runs `tick.sh`, which makes the checks a script can make (report in, watchdog, new drops, pool changed, expiry check due). Only when there is something to do does the dispatcher load the loop's rules; otherwise it answers `·`.
+- **Rules on demand.** Rarely used branches (recovery, failures and rollback, derived tasks, the watchdog) sit in their own files and are read only when reached. The acceptance checks other than the test run come back from `accept_checks.sh` as one line each.
+- **Auto clear.** Between turns, when the loop is running or waiting, this session is its dispatcher, it is only waiting (no task, or a worker running), and the context is past the `autoClear` setting (default `100k` tokens; `60k`, `150k`, or `off` in `/config`), the plugin compacts the conversation down to a status digest plus whatever you asked for that is not in a file yet. The dispatcher then reloads the rules with `/task:loop resume-after-clear` and carries on from the files. A compaction Claude Code starts itself also ends with the same digest. Mid-acceptance, halted, or in any other session, nothing is cleared.
 
 ## Pane and status line
 

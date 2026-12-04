@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import {
+  AUTO_CLEAR_DEFAULT,
+  autoClearDue,
+  autoClearLimit,
   buildSnapshot,
+  clearDigest,
   cellWidth,
   dispatcherForbidden,
   duration,
@@ -431,5 +435,54 @@ describe('dispatcher guard', () => {
     expect(dispatcherForbidden('/proj', '/home/u/.claude/memory/a.md', '/proj')).toBeNull()
     expect(dispatcherForbidden('/proj', '/project2/src/a.ts', '/proj')).toBeNull()
     expect(dispatcherForbidden('/proj', '/tmp/scratch.txt', '/proj')).toBeNull()
+  })
+})
+
+describe('dispatcher auto clear', () => {
+  const running = parseCurrent(CURRENT)
+  const due = (over: Partial<Parameters<typeof autoClearDue>[0]>) =>
+    autoClearDue({ loop: 'running', current: running, isDispatcher: true, tokens: 120_000, window: 200_000, limit: 100_000, ...over })
+
+  test('the setting reads 60k / 100k / 150k / off, anything else is the default', () => {
+    expect(autoClearLimit('60k')).toBe(60_000)
+    expect(autoClearLimit('150k')).toBe(150_000)
+    expect(autoClearLimit('off')).toBeNull()
+    expect(autoClearLimit(undefined)).toBe(AUTO_CLEAR_DEFAULT)
+    expect(autoClearLimit('lots')).toBe(AUTO_CLEAR_DEFAULT)
+  })
+
+  test('clears only the dispatcher of a running or waiting loop, past the limit, while it waits', () => {
+    expect(due({})).toBe(true)
+    expect(due({ loop: 'waiting', current: null })).toBe(true)
+    expect(due({ current: { ...running!, phase: 'review_pending' } })).toBe(true)
+    expect(due({ tokens: 99_999 })).toBe(false)
+    expect(due({ tokens: undefined })).toBe(false)
+    expect(due({ limit: null })).toBe(false)
+    expect(due({ isDispatcher: false })).toBe(false)
+    for (const loop of ['halted', 'stopped', 'stale', 'idle'] as const) expect(due({ loop })).toBe(false)
+    // Mid-acceptance the conversation still holds the report being worked on.
+    for (const phase of ['accepting', 'accepted', 'halted', '']) expect(due({ current: { ...running!, phase } })).toBe(false)
+  })
+
+  test('a small window clears before the engine would compact', () => {
+    expect(due({ tokens: 90_000, window: 128_000, limit: 150_000 })).toBe(true)
+    expect(due({ tokens: 80_000, window: 128_000, limit: 150_000 })).toBe(false)
+  })
+
+  test('the digest says where the loop stands and how to pick the rules up again', () => {
+    const snap = buildSnapshot('/proj', { backlog: BACKLOG, progress: PROGRESS, current: CURRENT, runLog: RUN_LOG, hasStopFile: false, inbox: 1 }, NOW)
+    const text = clearDigest(snap, 123_456, NOW)
+    expect(text).toContain('约 123k token')
+    expect(text).toContain('项目根：/proj')
+    expect(text).toMatch(/当前任务：T-071 .*phase=running · worker-T-071 · 已 27m/)
+    expect(text).toContain('已交付 2/10')
+    expect(text).toContain('inbox 待合并 1')
+    expect(text).toContain('  2026-11-15 11:33:00 | T-071 | DISPATCH | nonce=dd')
+    expect(text).toContain('  2026-11-15 10:30:10 | T-068 | DONE→待验证 | commits 5')
+    expect(text).not.toContain('| START |') // only the last lines
+    expect(text).toContain('task:loop，参数 resume-after-clear')
+    const idle = clearDigest(buildSnapshot('/proj', { backlog: BACKLOG, hasStopFile: false, inbox: 0 }, NOW), 0, NOW)
+    expect(idle).toContain('当前任务：无')
+    expect(idle).not.toContain('run.log 最近')
   })
 })
