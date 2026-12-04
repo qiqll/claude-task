@@ -710,11 +710,15 @@ export const AUTO_CLEAR_DEFAULT = 100_000
 /** Never wait past this share of the window: the engine's own compaction comes near the top. */
 const AUTO_CLEAR_MAX_SHARE = 0.7
 
+/** Below this a clear would come every turn: such a setting reads as the default. */
+const AUTO_CLEAR_MIN = 20_000
+
 /** `autoClear` (`60k` / `100k` / `150k` / `off`) → tokens, or null when off; anything else is the default. */
 export function autoClearLimit(setting: unknown): number | null {
   if (setting === 'off') return null
   const m = typeof setting === 'string' ? /^(\d+)k$/.exec(setting.trim()) : null
-  return m ? Number(m[1]) * 1000 : AUTO_CLEAR_DEFAULT
+  const limit = m ? Number(m[1]) * 1000 : AUTO_CLEAR_DEFAULT
+  return limit >= AUTO_CLEAR_MIN ? limit : AUTO_CLEAR_DEFAULT
 }
 
 /** The dispatcher only waits: no task, or one whose worker it waits on. Mid-acceptance or halted it holds work in its conversation. */
@@ -760,9 +764,10 @@ const DIGEST_LOG_LINES = 6
 /**
  * The one message the dispatcher's conversation is replaced with: where the loop
  * stands, read from the pool, and how to pick the rules up again. Model-facing,
- * so in the skills' language whatever the UI language.
+ * so in the skills' language whatever the UI language. `resume`: tell the
+ * dispatcher to reload the loop's rules (not after the person's own /compact).
  */
-export function clearDigest(snap: Snapshot, tokens: number, now: number): string {
+export function clearDigest(snap: Snapshot, tokens: number, now: number, { resume = true } = {}): string {
   const cur = snap.current
   const s = snap.session
   const c = snap.counts
@@ -781,6 +786,7 @@ export function clearDigest(snap: Snapshot, tokens: number, now: number): string
     lines.push('run.log 最近：')
     for (const e of log) lines.push(`  ${[e.time, e.subject, e.subject === e.event ? '' : e.event, e.detail].filter(Boolean).join(' | ')}`)
   }
+  if (!resume) return lines.join('\n')
   lines.push(
     '',
     '接下来收到任何消息（worker 完成通知、心跳、需求方说话）时：先用 Skill 工具调用 task:loop，参数 resume-after-clear，再按其中规则处理这条消息；本轮清理后调用一次即可。',

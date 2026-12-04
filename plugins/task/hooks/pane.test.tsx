@@ -979,6 +979,16 @@ test('a dispatcher past the limit is compacted to a digest plus what is not in f
   files['/proj/.claude/auto/current'] = CURRENT
   await $.session.compact({ trigger: 'auto', messages: [msg] } as never)
   expect(core.at(-1)!.instructions).toContain('只保留')
+  // Mid-turn the engine's summary stands alone; the person's /compact gets the state without the reload hint.
+  await $.turn.start({ text: '', turnId: 't5' })
+  const midTurn = await $.session.compact({ trigger: 'auto', messages: [msg] } as never)
+  expect(core.at(-1)!.instructions).toBe('')
+  expect(midTurn.messages!.map(m => m.text)).toEqual(['summary'])
+  await $.turn.complete({ ...done, turnId: 't5' })
+  const manual = await $.session.compact({ trigger: 'manual', instructions: 'keep x', messages: [msg] } as never)
+  expect(core.at(-1)).toEqual({ trigger: 'manual', instructions: 'keep x' })
+  expect(manual.messages!.at(-1)!.text).toContain('当前任务：T-071')
+  expect(manual.messages!.at(-1)!.text).not.toContain('resume-after-clear')
   // Another session's compaction is its own.
   session = 'other'
   const theirs = await $.session.compact({ trigger: 'auto', messages: [msg] } as never)

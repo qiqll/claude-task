@@ -449,6 +449,9 @@ describe('dispatcher auto clear', () => {
     expect(autoClearLimit('off')).toBeNull()
     expect(autoClearLimit(undefined)).toBe(AUTO_CLEAR_DEFAULT)
     expect(autoClearLimit('lots')).toBe(AUTO_CLEAR_DEFAULT)
+    // Too small would clear every turn.
+    expect(autoClearLimit('0k')).toBe(AUTO_CLEAR_DEFAULT)
+    expect(autoClearLimit('20k')).toBe(20_000)
   })
 
   test('clears only the dispatcher of a running or waiting loop, past the limit, while it waits', () => {
@@ -481,6 +484,7 @@ describe('dispatcher auto clear', () => {
     expect(text).toContain('  2026-11-15 10:30:10 | T-068 | DONE→待验证 | commits 5')
     expect(text).not.toContain('| START |') // only the last lines
     expect(text).toContain('task:loop，参数 resume-after-clear')
+    expect(clearDigest(snap, 0, NOW, { resume: false })).not.toContain('resume-after-clear')
     const idle = clearDigest(buildSnapshot('/proj', { backlog: BACKLOG, hasStopFile: false, inbox: 0 }, NOW), 0, NOW)
     expect(idle).toContain('当前任务：无')
     expect(idle).not.toContain('run.log 最近')

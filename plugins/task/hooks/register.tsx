@@ -1133,17 +1133,20 @@ export const register: Register = (on, options) => {
   })
 
   // The engine's own compaction (its threshold, or the person's /compact) of a dispatcher's conversation ends
-  // with the same digest; at the threshold, with nothing pending outside files, the summary keeps only the rest.
+  // with the same digest. Between turns at the threshold, with nothing pending outside files, the summary keeps
+  // only the rest and the digest says to reload the rules; mid-turn (a report half handled) the engine's own
+  // summary stands and nothing is appended. The person's /compact gets the state alone.
   on('session.compact', async ($, e, next) => {
     if (e.agentId || (e.trigger !== 'auto' && e.trigger !== 'manual')) return next(e)
     const now = await $.clock.now()
-    const state = await dispatcherState($, now).catch(() => null)
+    const [state, busy] = await Promise.all([dispatcherState($, now).catch(() => null), read($, busyTurn)])
     const loop = state?.snap.loop
     if (!state?.isDispatcher || (loop !== 'running' && loop !== 'waiting')) return next(e)
+    if (e.trigger === 'auto' && busy) return next(e)
     const lean = e.trigger === 'auto' && dispatcherWaiting(state.snap.current)
     const done = await next(lean ? { ...e, instructions: CLEAR_INSTRUCTIONS } : e)
     if (done.skip) return done
-    const digest = clearDigest(state.snap, done.tokensBefore ?? 0, now)
+    const digest = clearDigest(state.snap, done.tokensBefore ?? 0, now, { resume: e.trigger === 'auto' })
     return { ...done, messages: [...done.messages, { role: 'user' as const, text: digest, toolUses: [] }] }
   })
 

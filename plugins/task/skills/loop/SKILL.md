@@ -36,7 +36,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `.claude/auto/verify-checked` | 调度员 | 当天已做过待验证到期检查的日期（`date +%F`） |
 | `.claude/auto/idle-sig` | `tick.sh --mark-idle` | 进入空闲时 backlog / dev-plan 的指纹；没变心跳就不唤醒你 |
 
-**`current` 字段**：`task=T-0NN` `nonce=<8位随机hex>` `phase=<见下>` `start_sha=` `dirty=<开工时 git status --porcelain 的路径，逗号分隔>` `started=<epoch>` `worker=worker-T-0NN` `output=<output 文件路径>` `nudged=<看门狗催促时间 epoch，未催促则无此行>` `watch_ok=<看门狗判定正常的时间 epoch，同上>` `run_started=<本次 /task:loop 启动 epoch>` `max=` `hours=` `done=<本次已交付数>` `noprog=<连续无进展数>`。
+**`current` 字段**：`task=T-0NN` `nonce=<8位随机hex>` `phase=<见下>` `start_sha=` `dirty=<开工时的脏文件，逗号分隔，用 accept_checks.sh --dirty 生成>` `started=<epoch>` `worker=worker-T-0NN` `output=<output 文件路径>` `nudged=<看门狗催促时间 epoch，未催促则无此行>` `watch_ok=<看门狗判定正常的时间 epoch，同上>` `report_seen=<进入 review_pending 时 output 里 NONCE 行数，tick.sh 只认之后的新报告>` `reject_n=<本任务 REJECT_CMD 次数>` `resume_n=<本任务基础设施中断续做次数>`（后三个没有就当 0；计数一律记在 current，不要只记在对话里，上下文会被清理） `run_started=<本次 /task:loop 启动 epoch>` `max=` `hours=` `done=<本次已交付数>` `noprog=<连续无进展数>`。
 没有 current 时，`run_started/max/hours/done/noprog` 记在 `.claude/auto/session`（同格式），派发时拷进 current。
 
 **phase 状态机**：`running` →（报告到达）`accepting` →（结论已定）`accepted` →（backlog 已提交）删除 current。另有 `review_pending`（等 worker 按代审查结果修复）、`halted`（需求方喊立刻停）。
@@ -55,7 +55,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 2. **恢复现场**（必须在任何 commit 之前）：current 不存在、且 backlog 里没有 `进行中` → 跳过；否则 Read `$SK/RECOVERY.md` 按 §1 处理。
 3. **补齐基础设施**：`.claude/inbox/.merged`、`.claude/auto` 都在，`git check-ignore -q .claude/inbox/x && git check-ignore -q .claude/auto/x` 成立，backlog 有「待决策」章节 → 跳过；否则按 RECOVERY §2 补（单独 commit）。
 4. 删除 `STOP`。写 `.claude/auto/session`：`run_started=now max=<默认10> hours=<默认8> done=0 noprog=<沿用旧 session 的值，无则 0>`。`run.log` 追加 `<时间> | START | max=… hours=…`。
-5. **心跳**：CronList 查有没有本项目的心跳（prompt 含 `<项目根>` 和 `tick.sh`）；有就跳过。旧版的 `/task:loop tick` 心跳先 CronDelete。没有则 CronCreate `cron: "7,27,47 * * * *"`、`recurring: true`（会话级，7 天自动过期），prompt 用绝对路径填好：
+5. **心跳**：CronList 查本项目的心跳（prompt 含 `<项目根>`）：prompt 里的 tick.sh 路径正是当前 `$SK` 的绝对路径 → 跳过；路径不同（插件升级后旧版本目录）或是旧版的 `/task:loop tick` → 先 CronDelete。没有则 CronCreate `cron: "7,27,47 * * * *"`、`recurring: true`（会话级，7 天自动过期），prompt 用绝对路径填好：
    ```
    task 心跳：运行 cd '<项目根>' && bash '<$SK 的绝对路径>/tick.sh'。输出以 NOOP 开头 → 只回复「·」，不做别的；否则用 Skill 工具调用 task:loop，参数是「tick 」加上 tick.sh 的整行输出。
    ```
@@ -80,7 +80,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    - 跳过 `待决策` / `阻塞` / `待验证` / `已完成`，以及「自动失败×2」的、**仍在 P3 表里**且备注含「AI 衍生 P3，只录不做」的。需求方已把它挪到 P0–P2 表（提级）却忘了删这句时，照常派发，开工登记时顺手把这句删掉。
    - `dev-plan.md` 当前批次里标「需需求方定 / 先不排」的任务 → 不派发，挪进「待决策」表（问题从 dev-plan 理由里抄），按「通知需求方」发通知（去重键 `T-0NN:待决策:plan`），然后继续挑。
    - P0 永远最先。无可做任务 → 转 D。
-5. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty`、`nonce=$(openssl rand -hex 4)`。
+5. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`nonce=$(openssl rand -hex 4)`。
 6. **派发 worker**：Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。prompt 只给：
    ```
    读取并严格遵循 ${CLAUDE_PLUGIN_ROOT}/skills/auto/SKILL.md，交付任务 T-0NN。
@@ -112,7 +112,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `ONLY_TESTS yes` / `no` | 供 VERIFY §2(a)「只动测试」判定 |
 | 退出码 2 | current 字段坏了：不判结论，挂待决策「验收脚本失败：<原样错误>」，转 E |
 
-2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900`，只看最后 15 行；Bash 工具 timeout 设 1000000。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程：SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`（phase=`review_pending`），第二次仍 REJECT → FAILED；`FAIL_*` → FAILED。
+2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900`，只看最后 15 行；Bash 工具 timeout 设 1000000。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → current 的 `reject_n` 加 1：加完是 1 → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程（写 `phase=review_pending` 与 `report_seen`），SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`；加完 ≥ 2 → FAILED；`FAIL_*` → FAILED。
 
 **未修的 High / Critical**：报告 `DERIVED` 里有任何一条 `级别` 是 High / Critical（安全的和一般的都算），就不判自动验收，结论直接 `待验证`，备注加 `默认通过：否；⚠ 遗留未修 High/Critical：<条目一句话>`。这类问题必须由人看过，不能靠超时关掉。
 
@@ -145,7 +145,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | ACT 原因 | 你做 |
 |---------|------|
 | `resume`（phase=accepting / accepted，上次验收被打断） | 按 RECOVERY §1 对应分支续上 |
-| `phase`（current 的 phase 不认识） | 按 RECOVERY §1 处理 |
+| `phase`（current 的 phase 不认识） | 挂待决策「current 的 phase 异常：<值>，请决定重派还是放回队列」，按「通知需求方」发通知，转 E |
 | `report`（worker 报告已产出） | 从 output 提取本 nonce 的报告块，进 C（C0 闸门会挡掉已被处理过的） |
 | `timeout`（开工 ≥ 3 小时仍无报告） | TaskStop 该 worker，按 `FAILED（超时）` 进 C |
 | `watchdog` / `watchdog-stop` / `watchdog-error` | Read `$SK/WATCHDOG.md` 照做 |
@@ -159,6 +159,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 插件刚压缩了上下文，对话里只剩状态摘要（见开头「上下文自动清理」）。心跳、session 都还在，**不要重跑 A**。先读 `.claude/auto/current`（有的话）和 `session`，再按触发这一回合的那条消息处理：
 
 - worker 完成通知 → 进 C（C0 闸门照常核对 nonce）。
+- 代审查的 code-reviewer 完成通知（`phase=review_pending`，worker 还没收到发现）→ 按 OUTCOMES §1 `GATE_PENDING_REVIEW` 把发现 SendMessage 给 worker。
 - 心跳 prompt → 按它带的 tick.sh 输出走「心跳」一节。
 - 需求方说话 → 按「需求方在会话里说话时」。
 - 其他 / 判断不了 → 跑 `bash $SK/tick.sh`：`ACT` 按「心跳」一节，`NOOP` 只回一行当前状态。
