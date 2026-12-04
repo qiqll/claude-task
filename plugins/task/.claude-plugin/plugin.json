@@ -1,6 +1,6 @@
 {
   "name": "task",
-  "version": "0.3.13",
+  "version": "0.3.14",
   "description": "Turn Claude Code into a delivery team: dump requests into a backlog, a dispatcher sends each to a fresh worker agent, re-runs your tests and only accepts verified work. Live side pane + status line. · 把 Claude Code 变成交付团队：需求进任务池，后台 worker 逐个交付、机器验收，面板实时看进度",
   "types": "./types/index.d.ts",
   "author": {
@@ -31,6 +31,18 @@
         "en"
       ],
       "default": "auto"
+    },
+    "autoClear": {
+      "type": "string",
+      "title": "Auto clear the loop dispatcher / 调度员上下文自动清理",
+      "description": "While /task:loop waits on a worker or for work, replace the dispatcher session's conversation with a status digest once it passes this many tokens (all loop state is in files). off keeps it · 循环等待 worker 或投递时，调度员会话超过该 token 数就换成一条状态摘要（状态都在文件里）；off 关闭",
+      "options": [
+        "100k",
+        "60k",
+        "150k",
+        "off"
+      ],
+      "default": "100k"
     }
   },
   "homepage": "https://qiqll.github.io/claude-task/"

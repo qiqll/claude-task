@@ -1,0 +1,30 @@
+# 恢复与补齐（loop 调度员：A2 / A3 时 Read）
+
+上级规则在 `SKILL.md`；`$SK`、`current` 字段、phase 状态机的含义同那里。
+
+## 1. 恢复现场（A2，必须在任何 commit 之前）
+
+- current 不存在 → 跳过。
+- `phase=accepted` → 验收结论已定只差落盘：按 C4 补完（backlog 已含结论就只删 current + 写 run.log；结论是 `已完成` 时「已含」按 VERIFY §4 末尾判定）。
+- `phase=halted` → 上次被叫停：向需求方复述断点与半成品文件清单，问是继续这个任务（重新派发，带断点）还是放回队列。**不回滚**。
+- `phase=running`/`review_pending`/`accepting` → 若该 worker 在本会话仍在运行（ListAgents 能看到且 busy），等它；否则在 output 文件里找本 nonce 的报告（`grep -c "NONCE: <nonce>" <output>`，提取方式同 C1 取报告），有就进 C，没有就按 `FAILED（中断）` 进 C。
+- backlog 里有 `进行中` 但没有 current → 改回 `待开始`，备注追加「自动循环接管」。
+
+## 2. 补齐基础设施（A3，缺什么补什么，单独 commit）
+
+- `mkdir -p .claude/inbox/.merged .claude/auto`；`git check-ignore -q .claude/inbox/x && git check-ignore -q .claude/auto/x` 不成立 → 向 `.gitignore` 追加两行，commit `chore: 忽略自动循环运行目录`。
+- backlog 若没有「待决策」章节 / 状态，按 §3 模板补，commit。
+
+## 3. 待决策章节模板
+
+```markdown
+## 待决策
+
+> 自动循环遇到需要你拍板的问题时挂在这里，然后跳去做别的任务。回答方式：在调度会话里直接说「T-0NN 选 A」，或终端 `qtask -d T-0NN "选 A，理由…"`（需先按 README 安装 qtask）。你答复后任务自动回到排队。
+
+| 任务 | 问题 | 选项（推荐在前） | 挂起时间 |
+|------|------|-----------------|---------|
+| — | 暂无 | | |
+```
+
+状态机表补一行：`| 待决策 | 自动循环遇到需你拍板的问题，已挂到「待决策」表，答复后回到待开始 | AI |`

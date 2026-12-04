@@ -702,3 +702,89 @@ export function wrapCells(text: string, width: number): string[] {
   if (line.trim() || !lines.length) flush()
   return lines
 }
+
+// ---------------------------------------------------------------- dispatcher auto clear
+
+/** The `autoClear` setting's default: clear the dispatcher's conversation from this many tokens. */
+export const AUTO_CLEAR_DEFAULT = 100_000
+/** Never wait past this share of the window: the engine's own compaction comes near the top. */
+const AUTO_CLEAR_MAX_SHARE = 0.7
+
+/** `autoClear` (`60k` / `100k` / `150k` / `off`) → tokens, or null when off; anything else is the default. */
+export function autoClearLimit(setting: unknown): number | null {
+  if (setting === 'off') return null
+  const m = typeof setting === 'string' ? /^(\d+)k$/.exec(setting.trim()) : null
+  return m ? Number(m[1]) * 1000 : AUTO_CLEAR_DEFAULT
+}
+
+/** The dispatcher only waits: no task, or one whose worker it waits on. Mid-acceptance or halted it holds work in its conversation. */
+export function dispatcherWaiting(current: Current | null): boolean {
+  return !current || current.phase === 'running' || current.phase === 'review_pending'
+}
+
+/** What the summarizer keeps of a dispatcher's conversation: only what is not in files; the digest follows it. */
+export const CLEAR_INSTRUCTIONS = [
+  '这是 task 插件对 /task:loop 调度员会话的定期清理。循环的全部状态都在文件里（.claude/auto/current、session、run.log、.claude/backlog.md），',
+  '插件会另附一份状态摘要，所以不要复述任务进度、派发与验收过程、命令输出、worker 报告或技能规则。',
+  '只保留：需求方在对话里交代过、但还没写进 inbox / backlog 的要求或偏好（原话要点）；调度员答应过需求方、还没做完的事。',
+  '都没有就只写「无未落盘事项」。不超过 10 行。',
+].join('')
+
+/** The instructions of the plugin's own clear: the summary opens with the digest word for word. */
+export function clearInstructions(digest: string): string {
+  return `${CLEAR_INSTRUCTIONS}\n\n摘要必须以下面 <<< >>> 之间的状态开头，原样照抄、一字不改（不要照抄 <<< >>> 本身）：\n<<<\n${digest}\n>>>`
+}
+
+/**
+ * Whether the dispatcher's conversation may be cleared now: this session is the
+ * dispatcher of a running or waiting loop, everything it needs is in files (no
+ * task, or one whose worker it is only waiting on), and the context has grown
+ * past the limit. A halted loop or an acceptance under way keeps its conversation.
+ */
+export function autoClearDue(o: {
+  loop: LoopStatus
+  current: Current | null
+  isDispatcher: boolean
+  tokens: number | undefined
+  window: number
+  limit: number | null
+}): boolean {
+  if (o.limit === null || !o.isDispatcher || o.tokens === undefined) return false
+  if (o.loop !== 'running' && o.loop !== 'waiting') return false
+  if (!dispatcherWaiting(o.current)) return false
+  return o.tokens >= Math.min(o.limit, o.window * AUTO_CLEAR_MAX_SHARE)
+}
+
+const DIGEST_LOG_LINES = 6
+
+/**
+ * The one message the dispatcher's conversation is replaced with: where the loop
+ * stands, read from the pool, and how to pick the rules up again. Model-facing,
+ * so in the skills' language whatever the UI language.
+ */
+export function clearDigest(snap: Snapshot, tokens: number, now: number): string {
+  const cur = snap.current
+  const s = snap.session
+  const c = snap.counts
+  const lines = [
+    '[task 插件 · 调度员上下文已自动清理]',
+    `你是 /task:loop 自动循环的调度员。之前的对话（约 ${Math.round(tokens / 1000)}k token）已被插件清掉以节省上下文；循环状态都在文件里，没有丢。`,
+    `项目根：${snap.root ?? '—'}`,
+    cur
+      ? `当前任务：${cur.task}${snap.currentTitle ? ` ${snap.currentTitle}` : ''} · phase=${cur.phase || '—'} · ${cur.worker || '—'} · 已 ${duration(cur.started === null ? null : now - cur.started)}`
+      : '当前任务：无（等待投递或下一轮调度）',
+  ]
+  if (s) lines.push(`本次循环：已交付 ${s.done}/${s.max ?? '—'} · 连续无进展 ${s.noprog}`)
+  lines.push(`待决策 ${c['待决策'] ?? 0} · 待验证 ${c['待验证'] ?? 0} · 阻塞 ${c['阻塞'] ?? 0} · 待开始 ${c['待开始'] ?? 0} · inbox 待合并 ${snap.inbox}`)
+  const log = snap.events.slice(-DIGEST_LOG_LINES)
+  if (log.length) {
+    lines.push('run.log 最近：')
+    for (const e of log) lines.push(`  ${[e.time, e.subject, e.subject === e.event ? '' : e.event, e.detail].filter(Boolean).join(' | ')}`)
+  }
+  lines.push(
+    '',
+    '接下来收到任何消息（worker 完成通知、心跳、需求方说话）时：先用 Skill 工具调用 task:loop，参数 resume-after-clear，再按其中规则处理这条消息；本轮清理后调用一次即可。',
+    '心跳 prompt 自带的 tick.sh 判定照常执行：输出 NOOP 时只回「·」，不用加载技能。',
+  )
+  return lines.join('\n')
+}
