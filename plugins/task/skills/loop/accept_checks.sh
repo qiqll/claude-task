@@ -2,6 +2,8 @@
 # 一次跑完 /task:loop C1 里除测试以外的机器验收，只输出结论行，调度员不用把每条 git 命令的原始输出搬进上下文。
 #   用法：accept_checks.sh <current 文件> '<报告 COMMITS 原文>'（在项目根执行；task / start_sha / dirty 从 current 读）
 #     没有报告（FAILED 回滚前核对）时 COMMITS 传 '—'：提交归属只看 message 是否含任务 ID
+#   accept_checks.sh --dirty：输出此刻的脏文件路径（逗号分隔、原始 UTF-8、不转义），派发时记进 current 的 dirty=
+#     与本脚本、worker_progress.sh 的比较口径一致；手拼 git status --porcelain 会把中文路径转义成 "\346…"，比不上
 #   输出（每项一行，顺序固定；列表项另起缩进行）：
 #     ATTRIB OK <n> | ATTRIB EMPTY | ATTRIB FOREIGN <n>      区间提交都在 COMMITS 里且 message 含任务 ID；FOREIGN 后列出不认识的提交
 #     SCOPE OK | SCOPE VIOLATION                              diff 碰了开工脏文件或 backlog / dev-plan / dev-progress
@@ -14,6 +16,19 @@
 set -uo pipefail
 
 SK="$(cd "$(dirname "$0")" && pwd)"
+# porcelain -z：每条 "XY path\0"，重命名/复制后面多一条原路径；运行目录不算（已 gitignore，防万一）
+porcelain_paths() {
+  local entry st path skip_next=0
+  while IFS= read -r -d '' entry; do
+    if (( skip_next )); then skip_next=0; continue; fi
+    st="${entry:0:2}"; path="${entry:3}"
+    [[ "$st" == *R* || "$st" == *C* ]] && skip_next=1
+    case "$path" in .claude/auto/*|.claude/inbox/*) continue ;; esac
+    printf '%s\n' "$path"
+  done < <(git --no-optional-locks status --porcelain -z)
+}
+if [[ "${1:-}" == "--dirty" ]]; then porcelain_paths | paste -sd, -; exit 0; fi
+
 cur="${1:-}"; commits="${2:-}"
 [[ -n "$cur" && -f "$cur" ]] || { echo "用法: $0 <current 文件> '<COMMITS>'" >&2; exit 2; }
 field() { sed -n "s/^$1=//p" "$cur" | head -n 1; }
@@ -25,14 +40,15 @@ list() { while IFS= read -r l; do [[ -n "$l" ]] && echo "  $l"; done; }
 
 # ---- 提交归属
 n=0; foreign=""
-by_list=1; [[ -z "${commits//[[:space:]—-]/}" ]] && by_list=0
+# 报告里的 sha 常带逗号、括号说明（d79bf35（feat: …）），只取 ≥7 位的连续 hex 段当候选
+cands="$(printf '%s' "$commits" | tr -cs '0-9a-fA-F' '\n' | awk 'length($0) >= 7')"
+by_list=1; [[ -z "$cands" ]] && by_list=0
 while IFS= read -r sha; do
   [[ -z "$sha" ]] && continue
   n=$((n + 1)); known=$(( ! by_list ))
-  for c in $commits; do
-    c="${c//[^0-9a-fA-F]/}"
-    (( ${#c} >= 7 )) && [[ "$sha" == "$c"* ]] && { known=1; break; }
-  done
+  while IFS= read -r c; do
+    [[ -n "$c" && "$sha" == "$c"* ]] && { known=1; break; }
+  done <<< "$cands"
   git log -1 --format=%B "$sha" | grep -qF "$task" || known=0
   (( known )) || foreign="$foreign$(git log -1 --format='%h %s' "$sha")"$'\n'
 done < <(git rev-list --reverse "$start..HEAD")
@@ -51,14 +67,10 @@ done <<< "$changed"
 if [[ -n "$bad" ]]; then echo "SCOPE VIOLATION"; printf '%s' "$bad" | list; else echo "SCOPE OK"; fi
 
 # ---- 遗留（与开工时 dirty 同口径：git status --porcelain 的默认粒度）
-left=""; skip_next=0
-while IFS= read -r -d '' entry; do
-  if (( skip_next )); then skip_next=0; continue; fi
-  st="${entry:0:2}"; path="${entry:3}"
-  [[ "$st" == *R* || "$st" == *C* ]] && skip_next=1
-  case "$path" in .claude/auto/*|.claude/inbox/*) continue ;; esac
-  in_dirty "$path" || left="$left$path"$'\n'
-done < <(git --no-optional-locks status --porcelain -z)
+left=""
+while IFS= read -r path; do
+  [[ -n "$path" ]] && ! in_dirty "$path" && left="$left$path"$'\n'
+done < <(porcelain_paths)
 if [[ -n "$left" ]]; then echo "LEFTOVER $(printf '%s' "$left" | grep -c .)"; printf '%s' "$left" | list; else echo "LEFTOVER NONE"; fi
 
 # ---- 测试改弱
@@ -73,11 +85,12 @@ esac
 risk_re='migration|alembic|/models/|auth|security|crypto|secret|billing|quota|pricing|Dockerfile|docker-compose|nginx|\.github/|requirements.*\.txt'
 lock_re='(^|/)([^/]+\.lock|[^/]+-lock\.(json|ya?ml)|npm-shrinkwrap\.json|bun\.lockb?)$'
 # 依赖段有没有变：解析两侧的 package.json / pyproject.toml 比较依赖表；解析不了就按命中算（宁可多问）
+py="$(command -v python3 2>/dev/null || command -p -v python3 2>/dev/null)"
 deps_changed() {
-  command -p python3 -c '' 2>/dev/null || return 0
+  [[ -n "$py" ]] || return 0
   local old new
   old="$(git show "$start:$1" 2>/dev/null)"; new="$(git show "HEAD:$1" 2>/dev/null)"
-  printf '%s\0%s' "$old" "$new" | command -p python3 -I -c '
+  printf '%s\0%s' "$old" "$new" | "$py" -I -c '
 import json, sys
 old, new = sys.stdin.read().split("\0", 1)
 name = sys.argv[1].rsplit("/", 1)[-1]
@@ -86,7 +99,10 @@ def deps(text):
     if name == "package.json":
         d = json.loads(text)
         return {k: d.get(k) for k in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "bundledDependencies")}
-    import tomllib
+    try: import tomllib
+    except ImportError:
+        try: import tomli as tomllib
+        except ImportError: return toml_text(text)
     d = tomllib.loads(text); p = d.get("project", {}); po = d.get("tool", {}).get("poetry", {})
     out = {"project": p.get("dependencies"), "optional": p.get("optional-dependencies"), "groups": d.get("dependency-groups"),
            "build": d.get("build-system", {}).get("requires")}
@@ -94,7 +110,28 @@ def deps(text):
         if k.endswith("dependencies"): out["poetry." + k] = v
     for g, v in (po.get("group") or {}).items(): out["poetry.group." + g] = (v or {}).get("dependencies")
     return out
-try: sys.exit(0 if deps(old) != deps(new) else 1)
+def toml_text(text):
+    # 没有 TOML 解析器（macOS 自带 3.9）：按 [表头] 切段，依赖表整段比较，[project] 里只取 dependencies / optional-dependencies 键（值可跨行）
+    import re
+    out, sec, key, depth = {}, "", None, 0
+    for line in text.splitlines():
+        t = line.split("#", 1)[0].strip()
+        if key is None:
+            h = re.match(r"^\[\[?([^\]]+)\]\]?$", t)
+            if h: sec = h.group(1).strip(); continue
+        if re.search(r"(^|\.)(dependencies|dev-dependencies|optional-dependencies|dependency-groups)$|^build-system$", sec):
+            out.setdefault(sec, []).append(t); continue
+        if sec == "project":
+            if key is None:
+                m = re.match(r"^(dependencies|optional-dependencies)\s*=", t)
+                if not m: continue
+                key = m.group(1)
+            out.setdefault("project." + key, []).append(t)
+            depth += t.count("[") + t.count("{") - t.count("]") - t.count("}")
+            if depth <= 0: key, depth = None, 0
+    return out
+def norm(d): return {k: v for k, v in d.items() if v not in (None, [], {})}
+try: sys.exit(0 if norm(deps(old)) != norm(deps(new)) else 1)
 except Exception: sys.exit(0)
 ' "$1"
 }

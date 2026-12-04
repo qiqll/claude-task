@@ -6,7 +6,7 @@
 #   输出一行：NOOP <原因> | ACT <原因> [细节]
 #     ACT 的原因：resume（phase=accepting/accepted 被打断） report（worker 报告已产出） timeout（开工 ≥ 3 小时）
 #                 watchdog（IDLE/SPIN，未催促过） watchdog-stop（催促后 ≥ 40 分钟仍停滞） watchdog-error（检测失败，未记过）
-#                 phase（current 的 phase 不认识） inbox（有新投递） pool（backlog / dev-plan 自上次空闲后有变化）
+#                 phase（current 的 phase 不认识）；report 只认 report_seen 行数之后的新报告 inbox（有新投递） pool（backlog / dev-plan 自上次空闲后有变化）
 #                 verify（今天还没做待验证到期检查）
 #   退出码：0=NOOP  1=ACT  2=用法错误
 #   唯一的写操作：worker_progress.sh 恢复 OK 时删掉 current 的 nudged / watch_ok 行（规则「恢复 OK 时删掉，下次停滞重新计数」）。
@@ -17,7 +17,8 @@ SK="$(cd "$(dirname "$0")" && pwd)"
 A=.claude/auto
 noop() { echo "NOOP $*"; exit 0; }
 act() { echo "ACT $*"; exit 1; }
-sig() { cat .claude/backlog.md .claude/dev-plan.md 2>/dev/null | cksum | tr -s ' ' | cut -d' ' -f1-2; }
+# 指纹含 git status：脏着进空闲、之后原样提交的，提交后指纹也会变
+sig() { { cat .claude/backlog.md .claude/dev-plan.md; git status --porcelain -- .claude/backlog.md .claude/dev-plan.md; } 2>/dev/null | cksum | tr -s ' ' | cut -d' ' -f1-2; }
 
 if [[ "${1:-}" == "--mark-idle" ]]; then
   [[ -d "$A" ]] || { echo "用法: 在项目根执行（缺 ${A}）" >&2; exit 2; }
@@ -34,14 +35,19 @@ cur="$A/current"
 if [[ -f "$cur" ]]; then
   field() { sed -n "s/^$1=//p" "$cur" | head -n 1; }
   task="$(field task)"; phase="$(field phase)"; nonce="$(field nonce)"; output="$(field output)"; started="$(field started)"
+  seen="$(field report_seen)"; [[ "$seen" =~ ^[0-9]+$ ]] || seen=0
   case "$phase" in
     accepting|accepted) act resume "phase=$phase" ;;
     halted) noop "已叫停（${task}）" ;;
     running|review_pending) ;;
     *) act phase "phase=${phase:-空}" ;;
   esac
-  # 口令只出现在 worker 的报告里（派发 prompt 写的是「报告口令：」，auto 模板里是占位符）
-  if [[ -n "$nonce" && -n "$output" && -e "$output" ]] && grep -qF "NONCE: $nonce" "$output"; then act report "$task"; fi
+  # 口令只出现在 worker 的报告里（派发 prompt 写的是「报告口令：」，auto 模板里是占位符）。
+  # review_pending 时旧报告还在 output 里：进入时调度员把当时的行数记成 report_seen，只认之后的新报告
+  if [[ -n "$nonce" && -n "$output" && -e "$output" ]]; then
+    hits="$(grep -cF "NONCE: $nonce" "$output" 2>/dev/null)"
+    (( ${hits:-0} > seen )) && act report "$task"
+  fi
   [[ "$started" =~ ^[0-9]+$ ]] && (( now - started >= 10800 )) && act timeout "$task"
   [[ "$phase" == review_pending ]] && noop "等代审查修复（${task}）"
 

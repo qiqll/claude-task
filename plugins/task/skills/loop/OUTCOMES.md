@@ -9,8 +9,8 @@
 | `NEEDS_DECISION` | 结论 `待决策`，`DECISION` 原文写进待决策表 |
 | `BLOCKED` | 结论 `阻塞`，依赖列写原因；需人工操作的在「人工阻塞事项」开 `H-NNN` |
 | `BASELINE_RED` | 结论 `阻塞`（基线红：用例名）；把「修复基线 <用例>」按 §3 录入：P3 只录不做；不受层级上限约束，但仍要查重，命中已有条目时用那条的 ID。本任务的依赖列写这个 ID。然后挂待决策「基线红：<用例>，修复任务 T-x 是否提级」，按「通知需求方」发通知（去重键 `BASELINE:T-x`）。**不计 noprog**：同一个红基线连续卡住几个任务，原因只有一个，等需求方拍板即可，不该因此停机 |
-| `FAILED` / 超时 / 停滞 / 无报告 | **先分辨是不是基础设施中断**：worker 以 API 错误 / 连接重置 / 限流等 `failureReason` 停下且没交报告 → 不算任务失败：核对 `<start>..HEAD` 与遗留文件后，删掉 current 的 `nudged` / `watch_ok` 行，用 SendMessage 让同一个 worker 从断点续做（同一 nonce），每个任务最多续 2 次，`phase` 保持 `running`；第 3 次仍中断才按 FAILED 处理。其余情况见 §2「回滚」。备注追加「自动失败×N：原因」；N≥2 → `阻塞`，否则回 `待开始`（下次派发带上失败原因）。noprog+1 |
-| `GATE_PENDING_REVIEW` | worker 派不了子 agent：写 `phase=review_pending`，你派 `code-reviewer`（没有该 agent 时用 `general-purpose` 子 agent 做只读审查）审 `<start>..HEAD`，把发现用 SendMessage 发给 `worker-T-0NN`，让它按 /task:auto Step 4 第 2 步继续并重新返回报告（同一 nonce）。结束回合等通知 |
+| `FAILED` / 超时 / 停滞 / 无报告 | **先分辨是不是基础设施中断**：worker 以 API 错误 / 连接重置 / 限流等 `failureReason` 停下且没交报告 → 不算任务失败：核对 `<start>..HEAD` 与遗留文件后，删掉 current 的 `nudged` / `watch_ok` 行，`resume_n` 加 1；加完 ≤ 2 → 用 SendMessage 让同一个 worker 从断点续做（同一 nonce），`phase` 保持 `running`；加完 ≥ 3（第 3 次仍中断）才按 FAILED 处理。其余情况见 §2「回滚」。备注追加「自动失败×N：原因」；N≥2 → `阻塞`，否则回 `待开始`（下次派发带上失败原因）。noprog+1 |
+| `GATE_PENDING_REVIEW` | worker 派不了子 agent：写 `phase=review_pending` 和 `report_seen=$(grep -c "NONCE: <nonce>" <output>)`（旧报告还在 output 里，心跳只认之后的新报告），你**前台**派 `code-reviewer`（没有该 agent 时用 `general-purpose` 子 agent 做只读审查；前台等它返回，结果才不会因上下文清理丢失）审 `<start>..HEAD`，把发现用 SendMessage 发给 `worker-T-0NN`，让它按 /task:auto Step 4 第 2 步继续并重新返回报告（同一 nonce）。结束回合等通知 |
 
 ## 2. 回滚（只在 FAILED 类结论时）
 
