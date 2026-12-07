@@ -43,7 +43,7 @@
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
 | T-017 | ~~基于 CHANGELOG 写 0.3.2–0.3.13 合并发布说明草稿~~ | 推广 | 已取消 | — | 2026-12-03 需求方要求能自动提交的直接提交：已直接用 CHANGELOG 0.3.2–0.3.13 原文发布 https://github.com/qiqll/claude-task/releases/tag/v0.3.13 |
-| T-018 | 把 README、README.zh-CN、落地页 `docs/index.html`、`docs/promo/messaging.md`、`posts.md` 同步到 0.3.13 能力，且不越过 messaging.md「诚实边界」 | 推广 | 进行中 | — | 验收：逐项列出 0.3.1 之后的用户可见能力（调度员禁写 hook、心跳、待验证迹象排序、衍生任务规则等）在各文件的覆盖情况，缺的补上；版本号 / 安装命令一致；中英两版内容对齐（AI 拟，可改） |
+| T-018 | 把 README、README.zh-CN、落地页 `docs/index.html`、`docs/promo/messaging.md`、`posts.md` 同步到 0.3.13 能力，且不越过 messaging.md「诚实边界」 | 推广 | 待验证 | — | 验收：逐项列出 0.3.1 之后的用户可见能力（调度员禁写 hook、心跳、待验证迹象排序、衍生任务规则等）在各文件的覆盖情况，缺的补上；版本号 / 安装命令一致；中英两版内容对齐（AI 拟，可改） · 自动交付（2026-12-07）：commits 5f4818f ecbfbb0；验收：调度员重跑 `bash tests/verify_tests_xdist.sh` PASS，只改 5 个文档文件；假设：按插件当前 0.3.15 对齐（含 0.3.14/0.3.15 能力）、覆盖清单做在 messaging.md 末尾、面板细节/tick/autoClear/验收证据/UNVERIFIABLE 有意不进落地页和帖子、宣传图片未改（图上仍是「五道护栏」） · 待验证起：2026-12-07 · 怎么验：跑 `git diff 68e2bfc..ecbfbb0 --stat` 确认只改 5 个文档 → 看 `docs/promo/messaging.md` 末尾「能力覆盖清单」和「诚实边界」 → 浏览器打开 `docs/index.html` 切 EN/中文，看「待验证不会越积越多」区块与 9 条护栏中英对齐 |
 | T-019 | 写 demo GIF 录制工具：vhs tape + 一键生成演示沙盒项目的脚本，一条命令录出 20–40s GIF | 推广 | 待开始 | — | 演示流程：`/task:add` 两三条 → `/task:loop` → 面板任务从进行中变待验证。验收：`docs/promo/demo/` 下有脚本 + tape + README，沙盒生成脚本可在临时目录跑通（不依赖真实 Claude 会话的部分有自测）；实际录制 → H-002（AI 拟，可改） |
 
 ## P1 — 重要
