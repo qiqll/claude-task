@@ -50,7 +50,7 @@
 
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
-| T-020 | 按 2026-12-03 渠道核实调研更新 `docs/promo/LAUNCH.md` §6 收录 / 推广渠道表（提交方式、门槛、核实状态、日期） | 推广 | 进行中 | — | 输入：`docs/promo/channels-research-2026-12-03.md`（已落盘）。注意旧表中「上架后进 Discover」不成立、claude-plugins.dev 疑似下线、awesome-claude-code 门槛为 14 天或 100 star。验收：§6 每个渠道有具体 URL、门槛、核实状态和核实日期，与调研文件一致（AI 拟，可改） |
+| T-020 | 按 2026-12-03 渠道核实调研更新 `docs/promo/LAUNCH.md` §6 收录 / 推广渠道表（提交方式、门槛、核实状态、日期） | 推广 | 待验证 | — | 输入：`docs/promo/channels-research-2026-12-03.md`（已落盘）。注意旧表中「上架后进 Discover」不成立、claude-plugins.dev 疑似下线、awesome-claude-code 门槛为 14 天或 100 star。验收：§6 每个渠道有具体 URL、门槛、核实状态和核实日期，与调研文件一致（AI 拟，可改） · 自动交付（2026-12-07）：commits 0c587b9 7548cd6；验收：调度员重跑 `bash tests/launch_channels_test.sh` PASS（ALL OK）；假设：调研只给名称的渠道（ccplugins、quemsah、composio、davila7 仓库及 Reddit、V2EX、即刻、掘金、小红书、X、开源中国、Gitee）按名称补了地址、核实状态照抄调研未升级、合并行拆成每渠道一行、§6 拆为 6.1 被动收录 / 6.2 主动推广 / 6.3 节奏（详细排期留给 T-022） · 待验证起：2026-12-07 · 怎么验：跑 `bash tests/launch_channels_test.sh` 末行 ALL OK → 打开 docs/promo/LAUNCH.md 第 6 节对照 docs/promo/channels-research-2026-12-03.md 抽查几行 URL、门槛、核实状态 → 确认不再出现「上架后进 Discover」和「claude-plugins.dev 自动抓取」 |
 | T-021 | 为各收录渠道准备可直接粘贴的提交材料 `docs/promo/submissions.md`（官方目录表单、claudemarketplaces.com、awesome-claude-code 表单、composio-community/awesome-claude-plugins PR、HelloGitHub、阮一峰周刊、Console.dev、DevHunt 等） | 推广 | 待开始 | T-020 | 迁移并更新 posts.md 末尾「提交到列表」一节。验收：T-020 表中每个被动收录渠道都有一节，字段名与渠道表单一致，描述用 0.3.13 口径（AI 拟，可改） |
 
 ## P2 — 增强 / 技术债
@@ -71,6 +71,7 @@
 |----|------|------|------|------|------|
 | T-029 | 分层回归：单任务只跑受影响测试（pytest-testmon / vitest related / jest --findRelatedTests / go 改动包），每 N 个任务或循环空闲 / 停机前跑一次全量，红了只用失败用例 bisect 定位任务并 revert 挂待决策 | 验收 | 待开始 | T-026 | 只录不做：等 T-026 的数据证明测试耗时确是瓶颈再提级。代价：自动验收要等批次全量绿才关、revert 冲突要处理（AI 拟，可改） |
 | T-030 | 测试超时被杀后 xdist worker 子进程可能残留：verify_tests.sh 把测试放进独立进程组，超时整组 kill | 验收 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：衍生自 T-028（第 1 层，review L4）；衍生层级：1；验收：临时仓库跑一个会超时且起子进程的命令，超时后无残留进程（AI 拟，可改） |
+| T-031 | posts.md 两处未核实的旧说法要标注或核实：V2EX「Claude Code 节点」、DevHunt「Category: Plugins」 | 推广 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：衍生自 T-020（第 1 层，review L4）；衍生层级：1；DevHunt 一处可能随 T-021 迁移提交文字一并处理；验收：两处要么按核实结果改写、要么标「未核实」（AI 拟，可改） |
 
 ---
 
@@ -101,5 +102,5 @@
 ## ID 分配规则
 
 - 格式 `T-NNN`，三位数字，全局递增，**永不复用**（即使任务取消）
-- 下一个可用 ID：**T-031**（AI 录入后须更新此行）
+- 下一个可用 ID：**T-032**（AI 录入后须更新此行）
 - 人工阻塞事项用 `H-NNN`，下一个可用：**H-006**
