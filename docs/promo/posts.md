@@ -72,7 +72,7 @@ GitHub：https://github.com/qiqll/claude-task （MIT，欢迎提 issue）
 我给 Claude Code 写了个任务池插件：从「陪 AI 写代码」到「给 AI 派活」
 ```
 
-**正文：** 直接用上面 V2EX 的正文，在开头加一段场景、在「护栏」之后加一段实现思路：
+**正文：** 直接用上面 V2EX 的正文，把结尾主页链接的 ref 换成 `?ref=juejin`，在开头加一段场景、在「护栏」之后加一段实现思路：
 ```
 ## 实现思路
 
@@ -188,8 +188,11 @@ I got tired of babysitting Claude Code one request at a time, so I built claude-
 I built the plugin with itself: every task went through the same backlog and review gate.
 
 Install: `/plugin install task --marketplace qiqll/claude-task`
-Repo: https://github.com/qiqll/claude-task. Feedback welcome, especially on the guardrails and where they fall short.
+Repo: https://github.com/qiqll/claude-task. Homepage with screenshots: https://qiqll.github.io/claude-task/?ref=reddit-claudecode
+Feedback welcome, especially on the guardrails and where they fall short.
 ```
+发 r/ClaudeAI 时把主页链接的 ref 换成 `?ref=reddit-claudeai`，标题和开头也改写一下，不要两边发一模一样的帖。
+
 **配图：** `x-2-panel.png`（r/ClaudeAI 如果有 "Built with Claude" 标签就选上）
 
 ---
@@ -208,7 +211,7 @@ Hi HN. claude-task is a Claude Code plugin that keeps a Markdown backlog in your
 
 The design goal was being able to walk away safely: the dispatcher never takes the worker's word for it. It re-runs the tests, diffs for weakened tests (deleted cases, new skips, fewer assertions), re-runs new failures on the starting commit to tell flaky tests from regressions, freezes the task's acceptance criteria at dispatch, rolls back failures, asks before high-risk changes, and never touches main or pushes. All state is plain files under .claude/, so you can read and edit it yourself.
 
-Known limits: workers run serially, the weakened-test check can't catch loosened assertions, anything that can only be checked outside the repo (staging, a deployed service) needs a human to close it, and the docked pane needs Claude Code's fullscreen layout. Happy to answer questions.
+Known limits: workers run serially, the weakened-test check can't catch loosened assertions, anything that can only be checked outside the repo (staging, a deployed service) needs a human to close it, and the docked pane needs Claude Code's fullscreen layout. Screenshots: https://qiqll.github.io/claude-task/?ref=hn. Happy to answer questions.
 ```
 
 ---

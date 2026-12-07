@@ -172,6 +172,7 @@ Claude Code 插件。需求用口语丢进仓库里的 Markdown 任务池，调�
 - 正文：
 ```
 链接：https://github.com/qiqll/claude-task
+主页：https://qiqll.github.io/claude-task/?ref=ruanyf
 介绍：一个 Claude Code 插件，把需求变成仓库里的 Markdown 工单，由后台 agent 逐个实施，调度员亲自重跑测试通过后交给你确认，进度在终端面板里实时显示。开源，MIT。（作者自荐）
 ```
 
@@ -194,7 +195,7 @@ claude-task is an open-source (MIT) Claude Code plugin for developers. It keeps 
 
 - Try it (self-service, no signup beyond Claude Code): /plugin install task --marketplace qiqll/claude-task
 - Repo and docs: https://github.com/qiqll/claude-task
-- Website: https://qiqll.github.io/claude-task/
+- Website: https://qiqll.github.io/claude-task/?ref=console
 - Changelog (actively maintained): https://github.com/qiqll/claude-task/blob/main/CHANGELOG.md
 
 Known limits: workers run one at a time, and the docked progress pane needs Claude Code's fullscreen layout.
@@ -216,5 +217,5 @@ Turn Claude Code into a delivery team: backlog in, reviewed & test-verified comm
 ```
 claude-task is an open-source Claude Code plugin. Add requests to a Markdown backlog in your repo and run /task:loop: a dispatcher hands each task to a fresh background worker agent, runs a review gate and re-runs your tests itself before the task waits for your verification. It flags weakened tests, asks before high-risk changes, rolls back failures, and never runs on main or pushes. A side pane shows progress live.
 ```
-- 链接：`https://github.com/qiqll/claude-task`（网站填 `https://qiqll.github.io/claude-task/`）
+- 链接：`https://github.com/qiqll/claude-task`（网站填 `https://qiqll.github.io/claude-task/?ref=devhunt`）
 - 配图：`docs/promo/assets/x-1-hero.png`、`x-2-panel.png`（1600×900）

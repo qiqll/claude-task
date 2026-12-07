@@ -2,7 +2,9 @@
 # docs/promo/LAUNCH.md 第 7 节（推广排期与数据追踪）与 docs/promo/traffic.sh 自测：
 #   §7.1 排期表覆盖 §6.2 每个主动渠道（恰好一行，不多出无来源渠道），每行有日期、文案出处、ref 参数；
 #   文案出处引用的 posts.md / submissions.md 小节都存在；ref 值唯一、格式统一；posts.md 里落地页链接的 ref 与排期表一致；
-#   traffic.sh 用假 gh 跑通：快照 / 按天合并跨 14 天累积 / 同日不重复追加 / 周记录表头与 §7.3 一致 / 接口失败不留半份数据。
+#   排期表引用的文案里带的 ref 是该渠道的（照抄发出去不会记错来源）；
+#   traffic.sh 用假 gh 跑通：快照 / 按天合并跨 14 天累积（同日取大）/ 同日不重复追加 / 周记录表头与 §7.3 一致 /
+#   接口失败或合并出错时已有存档原样不动。
 #   用法：bash tests/launch_schedule_test.sh（在仓库任意位置运行，需要 python3）
 set -uo pipefail
 
@@ -65,19 +67,38 @@ for ch in channels:
     check(f"排期表恰有一行：{ch}", names.count(ch) == 1)
 check("排期表没有 §6.2 以外的渠道", set(names) <= set(channels))
 
-def headings(text):
-    return {m.group(1).strip() for m in re.finditer(r"^#{2,3} (.+)$", text, re.M)}
-heads = {"posts.md": headings(posts), "submissions.md": headings(sub)}
+def sections(text):
+    """标题 → 正文（到下一个同级或更高级标题为止）；代码块里的 # 行不算标题。"""
+    lines, heads, fence = text.splitlines(), [], False
+    for i, line in enumerate(lines):
+        if line.startswith("```"):
+            fence = not fence
+        m = None if fence else re.match(r"^(#{2,3}) (.+)$", line)
+        if m:
+            heads.append((i, len(m.group(1)), m.group(2).strip()))
+    out = {}
+    for k, (i, lv, title) in enumerate(heads):
+        end = next((j for j, l2, _ in heads[k + 1:] if l2 <= lv), len(lines))
+        out[title] = "\n".join(lines[i + 1:end])
+    return out
+secs = {"posts.md": sections(posts), "submissions.md": sections(sub)}
+check("代码块里的「## 实现思路」不被当成 posts.md 小节", "实现思路" not in secs["posts.md"])
 
 LANDING = "https://qiqll.github.io/claude-task/"
-refs = {}
+WEEK = "一二三四五六日"
+refs, cites_of = {}, {}
 for r in rows:
     ch = r["渠道"]
-    check(f"日期是 D-n / Dn / D+n 相对日期（{ch}）", re.match(r"D([-+]?\d+)", r["日期"]) is not None)
+    d = re.match(r"D([-+]?)(\d+)", r["日期"])
+    check(f"日期是 D-n / Dn / D+n 相对日期（{ch}）", d is not None)
+    wd = re.search(r"周([一二三四五六日])", r["日期"])
+    if d and wd and not d.group(1):
+        check(f"D{d.group(2)} 与「周{wd.group(1)}」对得上（D1 = 周一）", WEEK.index(wd.group(1)) == int(d.group(2)) - 1)
     cites = re.findall(r"(posts\.md|submissions\.md)「(.+?)」", r["文案出处"])
     check(f"文案出处指向 posts.md / submissions.md 的小节（{ch}）", len(cites) >= 1)
     for f, title in cites:
-        check(f"{f} 有小节「{title}」（{ch}）", title in heads[f])
+        check(f"{f} 有小节「{title}」（{ch}）", title in secs[f])
+    cites_of[ch] = [secs[f].get(t, "") for f, t in cites]
     found = re.findall(re.escape(LANDING) + r"\?ref=([^\s`）)]+)", r["链接（带 ref）"])
     check(f"链接列有一个带 ref 的落地页链接（{ch}）", len(set(found)) == 1)
     if found:
@@ -85,21 +106,32 @@ for r in rows:
         refs[ch] = found[0]
 check("ref 值各渠道不重复", len(set(refs.values())) == len(refs))
 
-# posts.md：只被一个渠道引用的小节，里面的落地页链接要带该渠道的 ref；所有 ref 都来自排期表
-cited = {}
+# 照着排期表拿文案去发，发出去的 ref 必须是这个渠道的：
+#   有专门文案的，引用的小节里要出现 ?ref=<该渠道>；「无专门文案」的，文案出处一格里写明 ?ref=<该渠道>；
+#   「仅备用」的（文案里没有放主页的位置）不要求。
 for r in rows:
-    for f, title in re.findall(r"(posts\.md)「(.+?)」", r["文案出处"]):
-        if "无专门文案" not in r["文案出处"]:
-            cited.setdefault(title, set()).add(r["渠道"])
-parts = re.split(r"^## (.+)$", posts, flags=re.M)
-for title, body in zip(parts[1::2], parts[2::2]):
-    urls = re.findall(re.escape(LANDING) + r"(\?ref=[a-z0-9-]+)?", body)
-    if len(cited.get(title.strip(), ())) == 1 and urls:
-        ch = next(iter(cited[title.strip()]))
-        check(f"posts.md「{title.strip()}」的落地页链接带 ?ref={refs.get(ch)}",
-              all(u == f"?ref={refs.get(ch)}" for u in urls))
-check("posts.md 里出现的 ref 都在排期表里",
-      set(re.findall(r"\?ref=([a-z0-9-]+)", posts)) <= set(refs.values()))
+    ch, ref = r["渠道"], refs.get(r["渠道"])
+    if not ref or "仅备用" in r["链接（带 ref）"]:
+        continue
+    if "无专门文案" in r["文案出处"]:
+        check(f"无专门文案的渠道在文案出处写明 ?ref={ref}（{ch}）", f"?ref={ref}" in r["文案出处"])
+    else:
+        check(f"引用的小节里有 ?ref={ref}（{ch}）", all(f"?ref={ref}" in body for body in cites_of[ch]))
+# 有专门文案的小节：落地页链接都要带 ref，且 ref 只能是引用它的渠道的
+owners = {}
+for r in rows:
+    if "无专门文案" not in r["文案出处"]:
+        for f, t in re.findall(r"(posts\.md|submissions\.md)「(.+?)」", r["文案出处"]):
+            owners.setdefault((f, t), set()).add(refs.get(r["渠道"]))
+for (f, t), allowed in owners.items():
+    body = secs[f].get(t, "")
+    bare = re.findall(re.escape(LANDING) + r"(?!\?ref=)", body)
+    check(f"{f}「{t}」里没有不带 ref 的落地页链接", not bare)
+    used = set(re.findall(r"\?ref=([a-z0-9-]+)", body))
+    check(f"{f}「{t}」里的 ref 都属于引用它的渠道（{sorted(used)}）", used <= allowed)
+for name, text in (("posts.md", posts), ("submissions.md", sub)):
+    check(f"{name} 里出现的 ref 都在排期表里",
+          set(re.findall(r"\?ref=([a-z0-9-]+)", text)) <= set(refs.values()))
 
 check("7.2 写明落地页没有访问统计", "没有访问统计" in s72)
 check("7.3 写明 14 天与至少每 14 天跑一次", "14 天" in s73 and "至少每 14 天跑一次" in s73)
@@ -127,12 +159,12 @@ case "$2" in
 esac
 EOF
 chmod +x "$fake"
-# 第一次：12-01..12-02；第二次：12-02（数字变大）..12-03，模拟窗口滑动
+# 第一次：12-01..12-02；第二次：12-01（数字变小，模拟窗口最早那天不完整）、12-02（数字变大）..12-03
 echo '{"count":5,"uniques":3,"views":[{"timestamp":"2026-12-01T00:00:00Z","count":2,"uniques":1},{"timestamp":"2026-12-02T00:00:00Z","count":3,"uniques":2}]}' > "$fix/a/views.json"
 echo '{"count":1,"uniques":1,"clones":[{"timestamp":"2026-12-02T00:00:00Z","count":1,"uniques":1}]}' > "$fix/a/clones.json"
 echo '[{"referrer":"news.ycombinator.com","count":4,"uniques":3}]' > "$fix/a/referrers.json"
 echo '{"stargazers_count":7,"forks_count":1,"subscribers_count":2}' > "$fix/a/repo.json"
-echo '{"count":13,"uniques":6,"views":[{"timestamp":"2026-12-02T00:00:00Z","count":4,"uniques":2},{"timestamp":"2026-12-03T00:00:00Z","count":9,"uniques":5}]}' > "$fix/b/views.json"
+echo '{"count":13,"uniques":6,"views":[{"timestamp":"2026-12-01T00:00:00Z","count":1,"uniques":1},{"timestamp":"2026-12-02T00:00:00Z","count":4,"uniques":2},{"timestamp":"2026-12-03T00:00:00Z","count":9,"uniques":5}]}' > "$fix/b/views.json"
 echo '{"count":3,"uniques":2,"clones":[{"timestamp":"2026-12-03T00:00:00Z","count":3,"uniques":2}]}' > "$fix/b/clones.json"
 echo '[]' > "$fix/b/referrers.json"
 echo '{"stargazers_count":9,"forks_count":1,"subscribers_count":2}' > "$fix/b/repo.json"
@@ -148,7 +180,19 @@ if GH_FIX="$fix/b" "$ts" --repo me/proj --out "$out" >"$tmp/run2" 2>&1; then ok 
 
 GH_FAIL=clones GH_FIX="$fix/a" "$ts" --repo me/proj --out "$tmp/out-fail" >/dev/null 2>&1
 if [ $? -ne 0 ]; then ok "接口失败时退出码非 0"; else bad "接口失败时退出码非 0"; fi
-if [ ! -e "$tmp/out-fail/views.csv" ] && [ ! -e "$tmp/out-fail/snapshots/$today" ]; then ok "接口失败不留半份数据"; else bad "接口失败不留半份数据"; fi
+if [ ! -e "$tmp/out-fail" ]; then ok "接口失败时什么都不写"; else bad "接口失败时什么都不写"; fi
+
+# 已有存档时的失败运行不能破坏它
+digest() { (cd "$out" && find . -type f ! -path './snapshots/*.new/*' | sort | xargs shasum); }
+before=$(digest)
+GH_FAIL=referrers GH_FIX="$fix/a" "$ts" --repo me/proj --out "$out" >/dev/null 2>&1
+if [ $? -ne 0 ] && [ "$(digest)" = "$before" ]; then ok "已有存档时接口失败：存档原样不动"; else bad "已有存档时接口失败：存档原样不动"; fi
+mkdir -p "$fix/broken"; cp "$fix/a/"*.json "$fix/broken/"; echo '{"stargazers_count":1}' > "$fix/broken/repo.json"
+GH_FIX="$fix/broken" "$ts" --repo me/proj --out "$out" >/dev/null 2>&1
+if [ $? -ne 0 ]; then ok "合并出错时退出码非 0"; else bad "合并出错时退出码非 0"; fi
+if [ "$(digest)" = "$before" ]; then ok "合并出错时 csv / weekly.md / 旧快照原样不动"; else bad "合并出错时 csv / weekly.md / 旧快照原样不动"; fi
+if [ -s "$out/snapshots/$today.new/repo.json" ]; then ok "合并出错时新快照留在 .new 里可重放"; else bad "合并出错时新快照留在 .new 里可重放"; fi
+rm -rf "$out/snapshots/$today.new"
 if "$ts" --bogus >/dev/null 2>&1; then bad "未知参数应报错"; else ok "未知参数报错"; fi
 
 python3 -I - "$out" "$today" "$repo/docs/promo/LAUNCH.md" <<'EOF' || fails=$((fails + 1))
@@ -163,8 +207,8 @@ def check(desc, cond):
 rows = lambda n: list(csv.DictReader(open(f"{out}/{n}.csv", encoding="utf-8")))
 views = {r["date"]: (r["count"], r["uniques"]) for r in rows("views")}
 check("views.csv 跨窗口累积 12-01..12-03", sorted(views) == ["2026-12-01", "2026-12-02", "2026-12-03"])
-check("同一天以新数据为准（12-02 = 4/2）", views.get("2026-12-02") == ("4", "2"))
-check("窗口外的旧日期保留（12-01 = 2/1）", views.get("2026-12-01") == ("2", "1"))
+check("同一天新数据更大时更新（12-02 = 4/2）", views.get("2026-12-02") == ("4", "2"))
+check("同一天新数据更小时不覆盖（12-01 仍为 2/1）", views.get("2026-12-01") == ("2", "1"))
 clones = {r["date"] for r in rows("clones")}
 check("clones.csv 累积 12-02、12-03", clones == {"2026-12-02", "2026-12-03"})
 summ = rows("summary")

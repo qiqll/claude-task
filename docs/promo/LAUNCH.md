@@ -109,27 +109,27 @@ docs/promo/publish.sh         # 推送 main+tag、设置 About/topics、开启 P
 
 | 日期 | 实际日期 | 渠道 | 文案出处 | 链接（带 ref） | 备注 |
 |---|---|---|---|---|---|
-| D-14（提前两周） |  | HelloGitHub | submissions.md「HelloGitHub」 | 表单只收仓库地址 `https://github.com/qiqll/claude-task`；描述里如需放主页用 `https://qiqll.github.io/claude-task/?ref=hellogithub` | 月刊每月 28 日发，编辑周期长，赶在 28 日之前投 |
-| D-14（提前两周） |  | 阮一峰周刊 | submissions.md「阮一峰周刊」 | `https://qiqll.github.io/claude-task/?ref=ruanyf`（issue 正文里的主页链接） | 录用率低，没选上不重投 |
-| D-10 |  | Console.dev | submissions.md「Console.dev」 | Website 填 `https://qiqll.github.io/claude-task/?ref=console` | 发邮件到 hello@console.dev；每周只收 2–3 个，不保证排进 D1 那周 |
-| D-7（前一周） |  | r/ClaudeCode | posts.md「Reddit（r/ClaudeCode 先发；r/ClaudeAI 发前先看版规或问版主）」 | `https://qiqll.github.io/claude-task/?ref=reddit-claudecode` | 先发每周 showcase 帖试水，用 “Built with Claude” flair、披露作者身份；反响好再考虑 D3 单独发帖 |
-| D1 周一 |  | DevHunt | submissions.md「DevHunt」 | 网站填 `https://qiqll.github.io/claude-task/?ref=devhunt` | 周榜，周一发能占满一周（推断）；表单字段未核实，以实际表单为准 |
-| D2 周二 北京时间 21:00–23:00 |  | Show HN | posts.md「Hacker News —— Show HN」 | 提交 URL 是仓库 `https://github.com/qiqll/claude-task`（HN 链接指向仓库，GitHub 不认 ref，看 Traffic 来源里的 news.ycombinator.com）；首条评论里提主页用 `https://qiqll.github.io/claude-task/?ref=hn` | 对应美东工作日上午（冬令时 22:00≈美东 9:00）；发完立刻发首条评论，当晚守着回复；禁止拉票 |
-| D2 周二（与 HN 同时） |  | X | posts.md「X / Twitter —— thread」 | `https://qiqll.github.io/claude-task/?ref=x` | 规则未核实；和 HN 同时发，互相导流 |
+| D-14 前后（按发布周之前最近的 28 日倒推，尽早投） |  | HelloGitHub | submissions.md「HelloGitHub」 | ref 值 `https://qiqll.github.io/claude-task/?ref=hellogithub` 仅备用：表单只收仓库地址 `https://github.com/qiqll/claude-task`，文案里没有放主页的位置；来源看 Traffic 里的 hellogithub.com | 月刊每月 28 日发，编辑周期长、可能排到下一期，不保证落在发布那周 |
+| D-14（提前两周） |  | 阮一峰周刊 | submissions.md「阮一峰周刊」 | `https://qiqll.github.io/claude-task/?ref=ruanyf`（issue 正文「主页」一行，submissions.md 里已带） | 录用率低，没选上不重投 |
+| D-10 |  | Console.dev | submissions.md「Console.dev」 | Website 填 `https://qiqll.github.io/claude-task/?ref=console`（submissions.md 里已带） | 发邮件到 hello@console.dev；每周只收 2–3 个，不保证排进 D1 那周 |
+| D-7（前一周） |  | r/ClaudeCode | posts.md「Reddit（r/ClaudeCode 先发；r/ClaudeAI 发前先看版规或问版主）」 | `https://qiqll.github.io/claude-task/?ref=reddit-claudecode`（posts.md 里已带） | 先发每周 showcase 帖试水；“Built with Claude” flair、披露作者身份这两条规则只来自搜索摘要，发前读版规确认；反响好再考虑单独发帖 |
+| D1 周一 |  | DevHunt | submissions.md「DevHunt」 | 网站填 `https://qiqll.github.io/claude-task/?ref=devhunt`（submissions.md 里已带） | 周榜，周一发能占满一周（推断）；表单字段未核实，以实际表单为准 |
+| D2 周二 北京时间 21:00–23:00 |  | Show HN | posts.md「Hacker News —— Show HN」 | 提交 URL 是仓库 `https://github.com/qiqll/claude-task`（GitHub 不认 ref，看 Traffic 来源里的 news.ycombinator.com）；首条评论里的截图链接 `https://qiqll.github.io/claude-task/?ref=hn`（posts.md 里已带） | 对应美东工作日上午：冬令时北京 22:00 = 美东 9:00，夏令时 21:00 = 美东 9:00；发完立刻发首条评论，当晚守着回复；禁止拉票 |
+| D2 周二（与 HN 同一天） |  | X | posts.md「X / Twitter —— thread」 | `https://qiqll.github.io/claude-task/?ref=x`（posts.md 里已带） | 规则未核实；X 帖只放落地页链接，不放 HN 链接、不叫人去 HN 投票 |
 | D3 周三 上午 |  | V2EX | posts.md「V2EX（分享创造 / Claude Code 节点）」 | `https://qiqll.github.io/claude-task/?ref=v2ex`（posts.md 里已带） | 发「分享创造」节点；发前自查版规 |
-| D3 周三 |  | 即刻 | posts.md「即刻 / 朋友圈 —— 短帖」 | `https://qiqll.github.io/claude-task/?ref=jike` | 规则未核实 |
-| D4 周四 |  | 掘金 | posts.md「掘金 —— 长文」 | `https://qiqll.github.io/claude-task/?ref=juejin` | 发前自查版规 |
-| D4 周四 北京时间晚上 |  | r/ClaudeAI | posts.md「Reddit（r/ClaudeCode 先发；r/ClaudeAI 发前先看版规或问版主）」 | `https://qiqll.github.io/claude-task/?ref=reddit-claudeai` | 规则未查到，发前读版规或问版主；不要和 r/ClaudeCode 发一模一样的帖 |
-| D5 周五 |  | 小红书 | posts.md「小红书 —— 图文」 | 正文放 `https://qiqll.github.io/claude-task/?ref=xhs`（小红书正文里的链接可能点不开（推断，未核实），效果多半要看搜索带来的访问） | 规则未核实 |
-| D5 周五 |  | Anthropic Discord | 无专门文案：用 posts.md「Reddit（r/ClaudeCode 先发；r/ClaudeAI 发前先看版规或问版主）」英文帖缩成两三句 | `https://qiqll.github.io/claude-task/?ref=discord` | 只发在允许自荐的频道，发前读频道规则 |
-| D6 周六 |  | 开源中国 / Gitee | 无专门文案：用 posts.md「掘金 —— 长文」改写 | `https://qiqll.github.io/claude-task/?ref=oschina` | 规则未核实 |
-| D+14 前后（第二轮） |  | Product Hunt | 无专门文案：发前按 messaging.md 写，可参考 posts.md「X / Twitter —— thread」首条 | `https://qiqll.github.io/claude-task/?ref=producthunt` | 页面 403、规则未知，第一周不发；等有真实运行结果再评估 |
+| D3 周三 |  | 即刻 | posts.md「即刻 / 朋友圈 —— 短帖」 | `https://qiqll.github.io/claude-task/?ref=jike`（posts.md 里已带） | 规则未核实 |
+| D4 周四 |  | 掘金 | posts.md「掘金 —— 长文」 | `https://qiqll.github.io/claude-task/?ref=juejin`（正文沿用 V2EX，记得把主页链接的 ref 换掉） | 发前自查版规 |
+| D4 周四 北京时间晚上 |  | r/ClaudeAI | posts.md「Reddit（r/ClaudeCode 先发；r/ClaudeAI 发前先看版规或问版主）」 | `https://qiqll.github.io/claude-task/?ref=reddit-claudeai`（posts.md 写了怎么换） | 规则未查到，发前读版规或问版主；不要和 r/ClaudeCode 发一模一样的帖 |
+| D5 周五 |  | 小红书 | posts.md「小红书 —— 图文」 | ref 值 `https://qiqll.github.io/claude-task/?ref=xhs` 仅备用：文案里没有放主页的位置（正文让读者搜 GitHub，正文链接可能点不开，推断，未核实） | 规则未核实 |
+| D5 周五 |  | Anthropic Discord | 无专门文案：用 posts.md「Reddit（r/ClaudeCode 先发；r/ClaudeAI 发前先看版规或问版主）」英文帖缩成两三句，主页链接用 `?ref=discord` | `https://qiqll.github.io/claude-task/?ref=discord` | 只发在允许自荐的频道，发前读频道规则 |
+| D6 周六 |  | 开源中国 / Gitee | 无专门文案：用 posts.md「掘金 —— 长文」改写，主页链接用 `?ref=oschina` | `https://qiqll.github.io/claude-task/?ref=oschina` | 规则未核实 |
+| D+14 前后（第二轮） |  | Product Hunt | 无专门文案：发前按 messaging.md 写，可参考 posts.md「X / Twitter —— thread」首条，主页链接用 `?ref=producthunt` | `https://qiqll.github.io/claude-task/?ref=producthunt` | 页面 403、规则未知，第一周不发；等有真实运行结果再评估 |
 
 ### 7.2 来源参数（`?ref=`）现状与限制
 
 - 每个渠道一个 ref 值（上表），只用小写字母、数字和连字符；同一渠道所有帖子用同一个值，第二轮不改。
 - **落地页（GitHub Pages）现在没有访问统计**，`?ref=` 暂时没有地方能读到。先统一加上，是为了以后给落地页加统计时，已经发出去的链接不用再改。
-- 现在唯一能看到来源的是 GitHub Traffic 的 referrers（只到域名、只保留 14 天）。读者从落地页点进仓库时，来源记成 `qiqll.github.io`，原始渠道就丢了；帖子里直接放仓库链接的（HN、HelloGitHub、阮一峰周刊），来源能看到渠道域名。阮一峰周刊在 github.com 上，和其他 GitHub 来源分不开。
+- 现在唯一能看到来源的是 GitHub Traffic 的 referrers（只到域名、只保留 14 天）。读者从落地页点进仓库时，来源记成 `qiqll.github.io`，原始渠道就丢了；直接链到仓库的（HN 的提交链接、HelloGitHub 的项目地址），来源能看到渠道域名。阮一峰周刊同时放了仓库和主页链接，来源可能显示为 github.com 或 ruanyifeng.com（未核实），显示为 github.com 时和其他 GitHub 来源分不开。
 - 所以第一周按渠道判断效果，主要看「发帖当天前后 Star / 访问的跳变」+ 当天 referrers，结合 §7.3 的记录对照着看。
 
 ### 7.3 Star / 访问周记录
@@ -141,9 +141,9 @@ docs/promo/traffic.sh                 # 需要 gh 已登录且对仓库有 push 
 docs/promo/traffic.sh --out ~/claude-task-traffic   # 换存档目录
 ```
 
-- **至少每 14 天跑一次**，建议每周一跑；发帖那周可以每天跑，把发帖前后的数字都留住。想自动跑可以加 crontab（cron 里要能找到 `gh` 和它的登录状态）：`17 9 * * 1 cd <仓库路径> && docs/promo/traffic.sh`。
-- 每次运行：`snapshots/<UTC 日期>/` 存原始 JSON；`views.csv`、`clones.csv` 按天合并（同一天以新数据为准），跨过 14 天也能连续；`summary.csv` 每次一行；`weekly.md` 追加一行到下面这张表，后三列手填。同一天重复跑只更新数字，不重复追加。
-- 存档目录要提交进 git 或另外备份，否则换机器就丢；仓库公开后这些数字也是公开的（只有次数和来源域名，没有访客身份）。
+- **至少每 14 天跑一次**，建议每周一跑；发帖那周可以每天跑，把发帖前后的数字都留住。想自动跑可以加 crontab：`17 9 * * 1 cd <仓库路径> && PATH=/opt/homebrew/bin:$PATH docs/promo/traffic.sh >> ~/claude-task-traffic.log 2>&1`。macOS 上要注意三件事：cron 的 PATH 只有 `/usr/bin:/bin`，找不到 Homebrew 装的 `gh`；`gh` 的 token 存在钥匙串里，cron 里可能读不到（读不到就用 `GH_TOKEN` 环境变量）；仓库在 `~/Documents` 下时，要在「隐私与安全性 → 完全磁盘访问权限」里给 `/usr/sbin/cron` 授权。跑不跑得通看日志，第一次装好后手动确认一次。
+- 每次运行：`snapshots/<UTC 日期>/` 存原始 JSON；`views.csv`、`clones.csv` 按天合并（同一天取几次存档里较大的数：当天还没过完、或窗口最早那天不完整时，数字只会偏小），跨过 14 天也能连续；`summary.csv` 每次一行；`weekly.md` 追加一行到下面这张表，后三列手填。同一天重复跑只更新数字，不重复追加。
+- 存档目录要单独提交进 git（`git add docs/promo/traffic`，不和别的改动混在一起；自动循环在同一工作区跑时，它会显示为未跟踪文件）或另外备份，否则换机器就丢；仓库公开后这些数字也是公开的（只有次数和来源域名，没有访客身份）。
 - 日期都是 UTC。「14 天访问 / clone」是截至当天往前 14 天的总数，括号里是独立访客 / 独立 clone 数；独立数不能按周相加。
 - **安装数没有直接来源**：没找到能读的插件安装数（官方目录上架后是否显示未核实），先用 clone 独立数作代理——`/plugin marketplace add` 和安装都会克隆仓库（推断），但 CI、镜像站和你自己的 clone 也算在里面，只看趋势不看绝对值。
 
