@@ -43,7 +43,7 @@
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
 | T-017 | ~~基于 CHANGELOG 写 0.3.2–0.3.13 合并发布说明草稿~~ | 推广 | 已取消 | — | 2026-12-03 需求方要求能自动提交的直接提交：已直接用 CHANGELOG 0.3.2–0.3.13 原文发布 https://github.com/qiqll/claude-task/releases/tag/v0.3.13 |
-| T-018 | 把 README、README.zh-CN、落地页 `docs/index.html`、`docs/promo/messaging.md`、`posts.md` 同步到 0.3.13 能力，且不越过 messaging.md「诚实边界」 | 推广 | 待开始 | — | 验收：逐项列出 0.3.1 之后的用户可见能力（调度员禁写 hook、心跳、待验证迹象排序、衍生任务规则等）在各文件的覆盖情况，缺的补上；版本号 / 安装命令一致；中英两版内容对齐（AI 拟，可改） |
+| T-018 | 把 README、README.zh-CN、落地页 `docs/index.html`、`docs/promo/messaging.md`、`posts.md` 同步到 0.3.13 能力，且不越过 messaging.md「诚实边界」 | 推广 | 进行中 | — | 验收：逐项列出 0.3.1 之后的用户可见能力（调度员禁写 hook、心跳、待验证迹象排序、衍生任务规则等）在各文件的覆盖情况，缺的补上；版本号 / 安装命令一致；中英两版内容对齐（AI 拟，可改） |
 | T-019 | 写 demo GIF 录制工具：vhs tape + 一键生成演示沙盒项目的脚本，一条命令录出 20–40s GIF | 推广 | 待开始 | — | 演示流程：`/task:add` 两三条 → `/task:loop` → 面板任务从进行中变待验证。验收：`docs/promo/demo/` 下有脚本 + tape + README，沙盒生成脚本可在临时目录跑通（不依赖真实 Claude 会话的部分有自测）；实际录制 → H-002（AI 拟，可改） |
 
 ## P1 — 重要
