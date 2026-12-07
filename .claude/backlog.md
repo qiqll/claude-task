@@ -50,7 +50,7 @@
 
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
-| T-020 | 按 2026-12-03 渠道核实调研更新 `docs/promo/LAUNCH.md` §6 收录 / 推广渠道表（提交方式、门槛、核实状态、日期） | 推广 | 待开始 | — | 输入：`docs/promo/channels-research-2026-12-03.md`（已落盘）。注意旧表中「上架后进 Discover」不成立、claude-plugins.dev 疑似下线、awesome-claude-code 门槛为 14 天或 100 star。验收：§6 每个渠道有具体 URL、门槛、核实状态和核实日期，与调研文件一致（AI 拟，可改） |
+| T-020 | 按 2026-12-03 渠道核实调研更新 `docs/promo/LAUNCH.md` §6 收录 / 推广渠道表（提交方式、门槛、核实状态、日期） | 推广 | 进行中 | — | 输入：`docs/promo/channels-research-2026-12-03.md`（已落盘）。注意旧表中「上架后进 Discover」不成立、claude-plugins.dev 疑似下线、awesome-claude-code 门槛为 14 天或 100 star。验收：§6 每个渠道有具体 URL、门槛、核实状态和核实日期，与调研文件一致（AI 拟，可改） |
 | T-021 | 为各收录渠道准备可直接粘贴的提交材料 `docs/promo/submissions.md`（官方目录表单、claudemarketplaces.com、awesome-claude-code 表单、composio-community/awesome-claude-plugins PR、HelloGitHub、阮一峰周刊、Console.dev、DevHunt 等） | 推广 | 待开始 | T-020 | 迁移并更新 posts.md 末尾「提交到列表」一节。验收：T-020 表中每个被动收录渠道都有一节，字段名与渠道表单一致，描述用 0.3.13 口径（AI 拟，可改） |
 
 ## P2 — 增强 / 技术债
