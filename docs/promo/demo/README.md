@@ -19,9 +19,9 @@ bash docs/promo/demo/record.sh -o /tmp/demo.gif --keep   # 换输出路径，保
 
 注意：
 
-- **真实 Claude 会话**：录制时会启动 `claude` 并真的交付两个小任务（通常 10–30 分钟，消耗对应额度）。`claude` 需已登录。
+- **真实 Claude 会话**：录制时会启动 `claude` 并真的跑任务循环（交付到第一个任务变待验证就收尾，通常 10–30 分钟，消耗对应额度）。`claude` 需已登录。
 - **插件用仓库源码**：`claude --plugin-dir plugins/task` 加载本仓库的版本。若你已从 marketplace 装了 `task` 插件，录制前先在 `/plugin` 里临时停用它，免得同名插件冲突。
-- **跳过权限确认**：tape 里用 `--dangerously-skip-permissions`，否则录像会卡在权限弹窗上。只在 `record.sh` 生成的一次性临时沙盒里这样跑。
+- **跳过权限确认**：tape 里用 `--dangerously-skip-permissions`，否则录像会卡在权限弹窗上。只在 `record.sh` 生成的一次性临时沙盒里这样跑。本机第一次用这个参数时 Claude Code 会弹一次确认框，tape 没法自动点：先在任意临时目录手动跑一次 `claude --dangerously-skip-permissions` 接受，再录。
 - **面板语言**跟随系统语言（见主 README）。要录英文版，在英文系统语言下录。
 - **等待点**：`demo.tape` 用 `Wait+Screen` 等面板的状态变更提示（`Task Pipeline: T-001 → To verify: …`）。Claude Code 或面板改了界面文字、或录到一半卡住超时，先看 tape 里的正则。
 
@@ -43,4 +43,4 @@ cd /tmp/textkit && claude --plugin-dir <本仓库>/plugins/task
 bash tests/demo_sandbox_test.sh
 ```
 
-覆盖不依赖真实 Claude 会话的部分：沙盒生成（文件、分支、干净工作区、沙盒测试通过、待办池能被面板解析、`--seed`、拒绝覆盖）、`record.sh` 缺依赖时的报错、`demo.tape` 的关键步骤；装了 vhs 时再跑 `vhs validate`。实际录制效果靠人看 GIF。
+覆盖不依赖真实 Claude 会话的部分：沙盒生成（文件、分支、干净工作区、沙盒测试通过、待办池能被面板解析、`--seed`、拒绝覆盖、不受全局 git 签名 / hooks 干扰）、`record.sh`（缺依赖报错；用假 vhs 跑通 `-o`、拒绝覆盖、清理沙盒、`--keep`）、`demo.tape` 的关键步骤与等待正则（有 bun 时用面板真实提示文字校验）；装了 vhs 时再跑 `vhs validate`。实际录制效果靠人看 GIF。

@@ -126,7 +126,8 @@ git init -q -b main
 git config user.name "claude-task demo"
 git config user.email "demo@example.invalid"
 git add -A
-git commit -q -m "chore: textkit demo project with task pool"
+# 不受用户全局 git 配置影响（签名、全局 hooks）
+git -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --no-verify -m "chore: textkit demo project with task pool"
 git checkout -q -b demo
 
 echo "演示沙盒已生成：$(pwd)（分支 demo$([[ $seed -eq 1 ]] && echo '，已预录 T-001 / T-002')）"

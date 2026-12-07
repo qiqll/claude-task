@@ -5,7 +5,7 @@
 #     --keep   录完保留沙盒目录（默认删掉），方便看 worker 实际做了什么
 #     --check  只检查依赖和 tape 语法，不录
 #   需要：vhs（v0.8+，brew install vhs）、claude（已登录）、git、python3；可选 gifsicle 压缩体积。
-#   录制会真实调用 Claude（/task:add 两次 + /task:loop 交付两个小任务），通常 10–30 分钟，消耗对应额度。
+#   录制会真实调用 Claude（/task:add 两次 + /task:loop 交付第一个小任务），通常 10–30 分钟，消耗对应额度。
 set -euo pipefail
 
 usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
@@ -43,7 +43,9 @@ if [[ $check -eq 1 ]]; then echo "依赖齐全，demo.tape 语法通过"; exit 0
 mkdir -p "$(dirname "$out")"
 
 sandbox="$(mktemp -d "${TMPDIR:-/tmp}/claude-task-demo.XXXXXX")/textkit"
-cleanup() { [[ $keep -eq 1 ]] && echo "沙盒保留在: $sandbox" || rm -rf "$(dirname "$sandbox")"; }
+cleanup() {
+  if [[ $keep -eq 1 ]]; then echo "沙盒保留在: $sandbox"; else rm -rf "$(dirname "$sandbox")"; fi
+}
 trap cleanup EXIT
 
 bash "$here/make-sandbox.sh" "$sandbox"
@@ -58,6 +60,7 @@ if (( size > MAX_BYTES )) && command -v gifsicle >/dev/null 2>&1; then
   gifsicle -O3 --lossy=80 --colors 128 "$gif" -o "$gif.min" && mv "$gif.min" "$gif"
   size=$(wc -c < "$gif" | tr -d ' ')
 fi
-mv "$gif" "$out"
+mv -n "$gif" "$out"
+[[ -e "$gif" ]] && { echo "录制期间 $out 被别人生成了，没有覆盖；GIF 在 $gif（加 --keep 才会保留）" >&2; exit 1; }
 echo "已生成: ${out}（$((size / 1024)) KB）"
 (( size <= MAX_BYTES )) || echo "⚠ 超过 5MB：调小 demo.tape 的 Width/Height/FontSize，或装 gifsicle 后重录" >&2
