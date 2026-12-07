@@ -4,11 +4,12 @@
 #   用法：tick.sh            （在项目根执行）
 #         tick.sh --mark-idle（调度员进入「D. 空闲」时调用：记下此刻 backlog / dev-plan 的指纹，没变就不再唤醒它）
 #   输出一行：NOOP <原因> | ACT <原因> [细节]
-#     ACT 的原因：resume（phase=accepting/accepted 被打断） report（worker 报告已产出） timeout（开工 ≥ 3 小时）
-#                 watchdog（IDLE/SPIN，未催促过） watchdog-stop（催促后 ≥ 40 分钟仍停滞） watchdog-error（检测失败，未记过）
+#     ACT 的原因：resume（phase=accepting/accepted 被打断） report（worker 报告已产出） timeout（开工 ≥ workerTimeout，缺省 3 小时）
+#                 watchdog（IDLE/SPIN，未催促过） watchdog-stop（催促后 ≥ watchdogGrace，缺省 40 分钟，仍停滞） watchdog-error（检测失败，未记过）
 #                 phase（current 的 phase 不认识）；report 只认 report_seen 行数之后的新报告 inbox（有新投递） pool（backlog / dev-plan 自上次空闲后有变化）
 #                 verify（今天还没做待验证到期检查）
 #   退出码：0=NOOP  1=ACT  2=用法错误
+#   两个时限读 backlog 头部的 `**workerTimeout：** <分钟>` / `**watchdogGrace：** <分钟>`（worker_progress.sh --limits 解析，非法值回落缺省）。
 #   唯一的写操作：worker_progress.sh 恢复 OK 时删掉 current 的 nudged / watch_ok 行（规则「恢复 OK 时删掉，下次停滞重新计数」）。
 # 兼容 macOS bash 3.2 + BSD 工具，也兼容 GNU。
 set -uo pipefail
@@ -36,6 +37,9 @@ if [[ -f "$cur" ]]; then
   field() { sed -n "s/^$1=//p" "$cur" | head -n 1; }
   task="$(field task)"; phase="$(field phase)"; nonce="$(field nonce)"; output="$(field output)"; started="$(field started)"
   seen="$(field report_seen)"; [[ "$seen" =~ ^[0-9]+$ ]] || seen=0
+  lim="$(bash "$SK/worker_progress.sh" --limits)"
+  grace="$(printf '%s' "$lim" | sed -n 's/.*grace=\([0-9][0-9]*\).*/\1/p')"; [[ -n "$grace" ]] || grace=2400
+  hard="$(printf '%s' "$lim" | sed -n 's/.*timeout=\([0-9][0-9]*\).*/\1/p')"; [[ -n "$hard" ]] || hard=10800
   case "$phase" in
     accepting|accepted) act resume "phase=$phase" ;;
     halted) noop "已叫停（${task}）" ;;
@@ -48,7 +52,7 @@ if [[ -f "$cur" ]]; then
     hits="$(grep -cF "NONCE: $nonce" "$output" 2>/dev/null)"
     (( ${hits:-0} > seen )) && act report "$task"
   fi
-  [[ "$started" =~ ^[0-9]+$ ]] && (( now - started >= 10800 )) && act timeout "$task"
+  [[ "$started" =~ ^[0-9]+$ ]] && (( now - started >= hard )) && act timeout "$task"
   [[ "$phase" == review_pending ]] && noop "等代审查修复（${task}）"
 
   wp="$(bash "$SK/worker_progress.sh" "$cur" 2>&1)"; rc=$?
@@ -62,7 +66,7 @@ if [[ -f "$cur" ]]; then
       watch_ok="$(field watch_ok)"; nudged="$(field nudged)"
       [[ "$watch_ok" =~ ^[0-9]+$ ]] && (( now - watch_ok < 3600 )) && noop "长步骤已判正常（$task ${wp}）"
       [[ "$nudged" =~ ^[0-9]+$ ]] || act watchdog "$task $wp"
-      (( now - nudged >= 2400 )) && act watchdog-stop "$task $wp"
+      (( now - nudged >= grace )) && act watchdog-stop "$task $wp"
       noop "已催促，等待（$task ${wp}）" ;;
     *)
       reason="$(printf '%s' "$wp" | head -n 1)"

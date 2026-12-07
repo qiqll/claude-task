@@ -164,7 +164,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `resume`（phase=accepting / accepted，上次验收被打断） | 按 RECOVERY §1 对应分支续上 |
 | `phase`（current 的 phase 不认识） | 挂待决策「current 的 phase 异常：<值>，请决定重派还是放回队列」，按「通知需求方」发通知，转 E |
 | `report`（worker 报告已产出） | 从 output 提取本 nonce 的报告块，进 C（C0 闸门会挡掉已被处理过的） |
-| `timeout`（开工 ≥ 3 小时仍无报告） | TaskStop 该 worker，按 `FAILED（超时）` 进 C |
+| `timeout`（开工 ≥ backlog 的 `workerTimeout`，缺省 3 小时，仍无报告） | TaskStop 该 worker，按 `FAILED（超时）` 进 C |
 | `watchdog` / `watchdog-stop` / `watchdog-error` | Read `$SK/WATCHDOG.md` 照做 |
 | `inbox`（有新投递） / `pool`（池自上次空闲后有变化） | 进 B |
 | `verify`（今天还没做待验证到期检查） | 按 VERIFY §3 做，写 `verify-checked`，然后静默（检查改了池的，下次心跳会以 `pool` 唤醒你） |

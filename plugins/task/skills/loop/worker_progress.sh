@@ -10,8 +10,35 @@
 #
 #   worker_progress.sh --recent <output 文件> [n=15]
 #     摘出 transcript 最近 n 条动作（工具名 + 参数/结果开头），供调度员判断是否原地打转；每条一行、截断到 200 字。
+#
+#   worker_progress.sh --limits
+#     读 .claude/backlog.md 头部的 `**watchdogGrace：** <分钟>`（催促后仍停滞多久停掉 worker，缺省 40）
+#     与 `**workerTimeout：** <分钟>`（开工多久仍无报告算超时，缺省 180），输出一行：grace=<秒> timeout=<秒>[ bad=<键,…>]
+#     值是 1–1440 的整数，后面可跟「分钟 / min / m」和括号说明；缺行、其他写法（含 2h、1.5、0）一律回落缺省，非法的列在 bad=。
 # 兼容 macOS bash 3.2 + BSD 工具，也兼容 GNU。
 set -uo pipefail
+
+if [[ "${1:-}" == "--limits" ]]; then
+  bad=""
+  # $1=键 $2=缺省分钟 → 秒数写进 sec（不用 $(…)：子 shell 里改的 bad 带不回来）
+  # 键不分大小写，冒号全角半角都认，冒号前后的 ** 可有可无（与 requireCleanTree 同口径）；010 按十进制读
+  limit() {
+    local line v re='^([0-9]{1,5})[[:space:]]*(分钟|minutes|minute|mins|min|m)?[[:space:]]*((（|\().*)?$'
+    sec=$(( $2 * 60 ))
+    line="$(grep -iE -m1 "^\*\*$1(\*\*)?[[:space:]]*(：|:)" .claude/backlog.md 2>/dev/null)"
+    [[ -n "$line" ]] || return 0
+    v="$(printf '%s' "$line" | sed -E 's/^\*\*[A-Za-z]+(\*\*)?[[:space:]]*(：|:)[[:space:]]*(\*\*)?[[:space:]]*//; s/[[:space:]]+$//')"
+    if [[ "$v" =~ $re ]] && (( 10#${BASH_REMATCH[1]} >= 1 && 10#${BASH_REMATCH[1]} <= 1440 )); then
+      sec=$(( 10#${BASH_REMATCH[1]} * 60 ))
+    else
+      bad="${bad:+$bad,}$1"
+    fi
+  }
+  limit watchdogGrace 40; g=$sec
+  limit workerTimeout 180; t=$sec
+  echo "grace=$g timeout=$t${bad:+ bad=$bad}"
+  exit 0
+fi
 
 if [[ "${1:-}" == "--recent" ]]; then
   out="${2:-}"; n="${3:-15}"
