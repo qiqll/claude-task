@@ -109,10 +109,12 @@ base_body() {  # 基线版本里不存在的路径参数（本任务新增的测
   done
   printf '%s' "${out# }"
 }
-failed_ids() {  # pytest（含 xdist -n：只认行首的 short test summary，[gwN] 进度行不算）/ vitest / jest / go test / node --test 的失败用例名
+failed_ids() {  # pytest（含 xdist -n）/ vitest / jest / go test / node --test 的失败用例名
   {
     # pytest / vitest / jest
     grep -oE '^(FAILED|ERROR) [^ ]+|^ *(FAIL|×|✗) .+' "$1" | sed -E 's/^(FAILED|ERROR) //; s/^ *(FAIL|×|✗) //; s/ - .*$//'
+    # pytest-xdist -v 的进度行（[gw0] [ 42%] FAILED tests/x.py::t）：关掉 short test summary（-rN）时靠它取用例名
+    grep -oE '^\[gw[0-9]+\] \[ *[0-9]+%\] (FAILED|ERROR) [^ ]+' "$1" | sed -E 's/^.*(FAILED|ERROR) //'
     # go test：子测试与顶层用例（--- FAIL: TestX/sub (0.01s)）
     grep -oE '^[[:space:]]*--- FAIL: [^ ]+' "$1" | sed -E 's/^[[:space:]]*--- FAIL: /go:/'
     # go test：包级失败但没有任何 --- FAIL（编译错误 / panic / 超时 / TestMain 失败）→ 以包名为失败单位
@@ -155,6 +157,8 @@ now=$(failed_ids "$out"); mode=ids
 [[ -z "$now" ]] && { now="$(sig_of "$out")"; mode=sig; }
 (( outside )) && verdict 1 "UNVERIFIABLE cd 越出工作区（${cddir}），无法在开工版本上跑基线比对"
 [[ "$now" == "SIG: " ]] && verdict 1 "FAIL_UNPARSED rc=$rc"
+# xdist 的失败详情按 worker 完成先后输出，「最后一条 Error 行」每次不同，签名比对会误报新失败
+[[ $mode == sig ]] && grep -qE '^\[gw[0-9]+\]' "$out" && verdict 1 "FAIL_UNPARSED rc=${rc}（pytest-xdist 输出里没有 short test summary，去掉 -rN / --no-summary 再交）"
 
 # ---- 3. 有失败：在 START 的临时 worktree 跑基线比对（软链未跟踪的环境目录）
 git worktree add -q --detach "$tmpd/base" "$start" || verdict 1 "FAIL_UNPARSED 无法建基线 worktree"
