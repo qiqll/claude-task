@@ -237,6 +237,7 @@ claude plugin test plugins/task
 bash tests/verify_tests_xdist.sh     # verify_tests.sh 解析 pytest-xdist 输出
 bash tests/demo_sandbox_test.sh     # demo GIF 录制工具（docs/promo/demo）
 bash tests/launch_channels_test.sh  # LAUNCH.md §6 渠道表与调研文件一致
+bash tests/launch_schedule_test.sh  # LAUNCH.md §7 排期 / ref 参数与 docs/promo/traffic.sh
 bash tests/submissions_test.sh     # submissions.md 字段与各渠道表单一致
 claude --plugin-dir plugins/task     # 从源码加载
 ```

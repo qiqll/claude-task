@@ -237,6 +237,7 @@ claude plugin test plugins/task
 bash tests/verify_tests_xdist.sh     # verify_tests.sh parsing of pytest-xdist output
 bash tests/demo_sandbox_test.sh     # demo GIF tooling (docs/promo/demo)
 bash tests/launch_channels_test.sh  # LAUNCH.md §6 channel table vs. research file
+bash tests/launch_schedule_test.sh  # LAUNCH.md §7 schedule / ref params, docs/promo/traffic.sh
 bash tests/submissions_test.sh     # docs/promo/submissions.md fields vs. channel forms
 claude --plugin-dir plugins/task     # load from source
 ```

@@ -2,7 +2,7 @@
 
 口径来自 [messaging.md](messaging.md)。图片都在 [assets/](assets/)，每个帖子下方写了配哪几张。
 
-- 链接统一用落地页 https://qiqll.github.io/claude-task/ （想统计来源可以加 `?ref=v2ex` 这类参数）。
+- 链接统一用落地页 https://qiqll.github.io/claude-task/ ，按渠道加 `?ref=` 参数（每个渠道的值和发帖日期见 [LAUNCH.md 第 7 节](LAUNCH.md#7-推广排期与数据追踪)）。
 - 面板图是插件**真实渲染的输出**，但用的是演示任务池（图上已标注）。等你自己跑过一晚，可以把图换成真实截图，文案里加一句真实结果，效果更好。
 - 帖子里的「这个插件是用它自己开发的」是真实的：从 T-001 起的需求任务都经过任务池和审查门禁（已归档的见仓库 `.claude/dev-progress.md`，其余在 `.claude/backlog.md`）；版本发布类改动是直接提交的，不要写成「每个改动」。
 - 文案对齐到 0.3.15，口径边界见 messaging.md「诚实边界」：尤其不要写「不经你确认绝不归档」，自动验收与超时默认通过要带条件说。
@@ -89,7 +89,7 @@ GitHub：https://github.com/qiqll/claude-task （MIT，欢迎提 issue）
 
 ```
 做了个 Claude Code 插件 claude-task：需求一股脑丢进任务池就去忙别的，后台 agent 一个个交付，调度员亲自重跑测试才算完成，面板上实时看进度。不碰 main、从不 push，高风险改动先问你。开源 MIT。
-👉 https://qiqll.github.io/claude-task/
+👉 https://qiqll.github.io/claude-task/?ref=jike
 ```
 **配图：** `xhs-1-cover.png`、`xhs-2-panel.png`、`xhs-4-guardrails.png`
 
@@ -164,7 +164,7 @@ I built the plugin with itself: every task went through the backlog and the revi
 Install inside Claude Code:
 /plugin install task --marketplace qiqll/claude-task
 
-https://qiqll.github.io/claude-task/ (MIT)
+https://qiqll.github.io/claude-task/?ref=x (MIT)
 ```
 
 ---
