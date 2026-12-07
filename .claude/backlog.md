@@ -57,7 +57,7 @@
 
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
-| T-022 | 写推广一周排期表 + 各渠道 `?ref=` 来源参数 + star / 安装数周记录模板，含定期存档 GitHub Traffic（clones/views/referrers 只保留 14 天）的 `gh api` 脚本 | 推广 | 进行中 | T-020 | 验收：`docs/promo/LAUNCH.md` 新增排期与追踪一节，每个主动渠道有日期、文案出处、ref 参数（AI 拟，可改） |
+| T-022 | 写推广一周排期表 + 各渠道 `?ref=` 来源参数 + star / 安装数周记录模板，含定期存档 GitHub Traffic（clones/views/referrers 只保留 14 天）的 `gh api` 脚本 | 推广 | 待验证 | T-020 | 验收：`docs/promo/LAUNCH.md` 新增排期与追踪一节，每个主动渠道有日期、文案出处、ref 参数（AI 拟，可改） · 自动交付（2026-12-07）：commits 8472b8a fb58ae5；验收：调度员重跑 `bash tests/launch_schedule_test.sh` PASS（176 项 ALL OK），追加跑 launch_channels_test / submissions_test 均 ALL OK；假设：排期用相对日期（D1 = 集中发布周周一）另留「实际日期」列、新节放 §7（原 §7 顺延 §8）、HelloGitHub 与小红书文案无主页位置 ref 标「仅备用」、周记录安装数用 clone 独立数作代理（推断）、存档默认写 docs/promo/traffic/（可 --out 改，需单独提交）、同一天取较大值 · 待验证起：2026-12-07 · 怎么验：跑 `bash tests/launch_schedule_test.sh` 末行 ALL OK → 打开 docs/promo/LAUNCH.md 第 7 节抽查几行排期，确认引用的 posts.md / submissions.md 小节带对应 `?ref=` → 有 push 权限时跑 `docs/promo/traffic.sh --out /tmp/tr` 看 /tmp/tr/weekly.md 有当天一行 |
 | T-023 | 验收加「先红后绿」：交付新增 / 改过的测试叠到开工提交上重跑，必须是红的，证明测试真覆盖了本次改动（对标 dsh-task-suite 1.2.4 T-024 系列） | 验收 | 待开始 | — | 参考 dsh-task-suite lib/verify.js 与 CHANGELOG 1.2.4–1.2.5（按用例 id 归因、overlay 只盖测试文件与入口、两遍重跑隔离字节码缓存、无法归因转待决策只给一次机会、cd 越界判 UNVERIFIABLE）。dsh 迭代了 4 轮才稳，先出方案再动手。验收：verify_tests.sh 新增红转绿判定，临时仓库脚本覆盖「测试天然会过 → 失败」「新测试先红后绿 → 通过」「无法归因 → 待决策」三种情形（AI 拟，可改） |
 | T-024 | 派发前检查工作区脏文件：tick 派发时提醒，backlog 设 `requireCleanTree` 时改挂待决策（对标 dsh 1.2.4 T-022） | 调度 | 待开始 | — | 现在只记 dirty 不提醒。验收：loop SKILL B5 有提醒与可选挂起规则，同一状况只挂一条（AI 拟，可改） |
 | T-025 | 看门狗 nudge→停止的宽限（现写死 40 分钟）与 3 小时硬超时改为可配置（对标 dsh 1.2.3 / 1.2.4） | 调度 | 待开始 | — | 验收：tick.sh / worker_progress.sh 读配置，缺省值不变，非法值回落默认（AI 拟，可改） |
@@ -73,6 +73,7 @@
 | T-030 | 测试超时被杀后 xdist worker 子进程可能残留：verify_tests.sh 把测试放进独立进程组，超时整组 kill | 验收 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：衍生自 T-028（第 1 层，review L4）；衍生层级：1；验收：临时仓库跑一个会超时且起子进程的命令，超时后无残留进程（AI 拟，可改） |
 | T-031 | posts.md 两处未核实的旧说法要标注或核实：V2EX「Claude Code 节点」、DevHunt「Category: Plugins」 | 推广 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：衍生自 T-020（第 1 层，review L4）；衍生层级：1；DevHunt 一处可能随 T-021 迁移提交文字一并处理（2026-12-07：T-021 已标「未核实」，仅 V2EX 一处待办）；验收：两处要么按核实结果改写、要么标「未核实」（AI 拟，可改） |
 | T-032 | `plugins/task/` 补一份 ≥40 词 README，写明会运行 osascript / notify-send / 自定义 `TASK_NOTIFY_CMD` 发通知 | 插件 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：同类缺陷（T-021 核对官方目录 pre-submission-checklist 时发现）；衍生层级：1；不补 README 会被官方目录 Validate 以 README missing 拦下，H-004 提交前需要；验收：`plugins/task/README.md` 存在且 ≥40 词、写明三类外发通知方式（AI 拟，可改） |
+| T-033 | 落地页 GitHub Pages 没有访问统计，`?ref=` 读不到：决定是否加无 cookie 统计（GoatCounter / Plausible 等），或让落地页把 ref 带进仓库链接 | 推广 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：衍生自 T-022（第 1 层，同类缺陷）；衍生层级：1；涉及 docs/index.html，加第三方统计属外部依赖需需求方拍板；验收：落地页能按 ref 区分来源，或文档写明不做的理由（AI 拟，可改） |
 
 ---
 
@@ -103,5 +104,5 @@
 ## ID 分配规则
 
 - 格式 `T-NNN`，三位数字，全局递增，**永不复用**（即使任务取消）
-- 下一个可用 ID：**T-033**（AI 录入后须更新此行）
+- 下一个可用 ID：**T-034**（AI 录入后须更新此行）
 - 人工阻塞事项用 `H-NNN`，下一个可用：**H-006**
