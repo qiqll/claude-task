@@ -14,7 +14,7 @@
 
 ## 2. 回滚（只在 FAILED 类结论时）
 
-1. 核对提交归属与遗留：`bash $SK/accept_checks.sh .claude/auto/current '<报告 COMMITS；没有报告写 —>'`。`ATTRIB FOREIGN`（区间里有任何不属于本任务的提交）→ **不回滚**，挂待决策，转 E。
+1. 核对提交归属与遗留：`bash $SK/accept_checks.sh .claude/auto/current '<报告 COMMITS；没有报告写 —>'`。`ATTRIB FOREIGN`（区间里有任何不属于本任务的提交）→ **不回滚**，挂待决策，转 E。这里只看 `ATTRIB` 与 `LEFTOVER`，其余结论行（`DEF`、`WEAKEN`、`RISK` 等）忽略。
 2. `LEFTOVER` 列出的 worker 遗留未提交文件，挂待决策「失败任务的遗留文件：<列表>，请决定去留」——**不自动删**。
 3. `git update-ref refs/auto-failed/T-0NN-<N> HEAD`，然后 `git reset --keep <start>`。`--keep` 报错就停手，转 E 并报告原样错误。两步都成功后 `run.log` 追加 `<时间> | T-0NN | ROLLBACK | refs/auto-failed/T-0NN-<N>`（面板据此算回滚率；没回滚的不写）。
 

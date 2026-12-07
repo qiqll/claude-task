@@ -82,7 +82,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    - 跳过 `待决策` / `阻塞` / `待验证` / `已完成`，以及「自动失败×2」的、**仍在 P3 表里**且备注含「AI 衍生 P3，只录不做」的。需求方已把它挪到 P0–P2 表（提级）却忘了删这句时，照常派发，开工登记时顺手把这句删掉。
    - `dev-plan.md` 当前批次里标「需需求方定 / 先不排」的任务 → 不派发，挪进「待决策」表（问题从 dev-plan 理由里抄），按「通知需求方」发通知（去重键 `T-0NN:待决策:plan`），然后继续挑。
    - P0 永远最先。无可做任务 → 转 D。
-5. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`def_hash=$(bash $SK/accept_checks.sh --def T-0NN)`（冻结验收标准等定义，防止派发后被改窄）、`nonce=$(openssl rand -hex 4)`；`rm -f .claude/auto/evidence/T-0NN.*`（上一轮的证据作废）。
+5. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`def_hash=$(bash $SK/accept_checks.sh --def T-0NN)`（冻结验收标准等定义，防止派发后被改窄；退出码非 0 = backlog 里找不到这行，不派发：状态改回 `待开始`，挂待决策「T-0NN 的任务行解析不出，请检查表格格式」，转 B4 挑下一个）、`nonce=$(openssl rand -hex 4)`；`rm -f .claude/auto/evidence/T-0NN.*`（上一轮的证据作废）。
 6. **派发 worker**：Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。prompt 只给：
    ```
    读取并严格遵循 ${CLAUDE_PLUGIN_ROOT}/skills/auto/SKILL.md，交付任务 T-0NN。
@@ -99,7 +99,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 0. **闸门**：读 current，按上文「每次进入验收前」核对；不通过则丢弃并结束。通过 → 写 `phase=accepting`。
 1. 取报告：最后一条消息里 `=== TASK-AUTO REPORT ===` 到 `=== END REPORT ===` 的块，且块内 `NONCE:` 等于 current.nonce。没有 → `FAILED（无报告）`。**不读 worker 的完整 transcript**。
 
-**C1. `RESULT: DONE` 的机器验收**（全部亲自跑，任一不过就降级）：
+**C1. `RESULT: DONE` 的机器验收**（全部亲自跑，任一不过就降级；结论同时命中几类时取最重的：FAILED 类 > 待决策 > 待验证 > 已完成。所以挂了待决策的检查项也照样跑完测试，FAILED 才会回滚）：
 
 1. `bash $SK/accept_checks.sh .claude/auto/current '<报告 COMMITS 原文>'` —— 一次跑完提交归属、越界、任务定义、遗留、测试改弱、高风险区域，只输出结论行：
 
@@ -108,15 +108,15 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `ATTRIB FOREIGN`（区间里有提交不在报告 `COMMITS` 里、或 message 不含 `T-0NN`） | **不回滚**，挂待决策「验收区间出现非本任务提交」，转 E（工作区独占被打破，等人处理） |
 | `ATTRIB EMPTY`（`<start>..HEAD` 没有提交） | FAILED（无提交） |
 | `SCOPE VIOLATION`（diff 含开工脏文件或 backlog / dev-plan / dev-progress） | FAILED |
-| `DEF DRIFT` / `DEF MISSING`（派发后任务的优先级 / 标题 / 验收 / 验收方式 / 外部验证被改了，或任务行没了） | 按 `.claude/auto/def` 把这几项改回派发时的值（行没了就在原优先级表重建）；**不自动验收、不默认通过**：结论 `待决策`「T-0NN 的任务定义在派发后被改动：<列出的字段>，按哪版验收？」，备注加 `默认通过：否`，commit 保留。不计失败、不计 noprog。`DEF NONE`（旧版派发没有指纹）照常 |
+| `DEF DRIFT` / `DEF MISSING`（派发后任务的优先级 / 标题 / 验收 / 验收方式 / 外部验证 / 默认通过被改了，或任务行没了） | 按 `.claude/auto/def` 把这几项改回派发时的值（行没了就在原优先级表重建）；**不自动验收、不默认通过**。第 2 步测试照跑：测试也没过 → 按 FAILED 处理（回滚），备注一并记下定义被改；测试过了 → 结论 `待决策`「T-0NN 的任务定义在派发后被改动：<列出的字段>，按哪版验收？」，备注加 `默认通过：否`，commit 保留。不计失败、不计 noprog。`DEF NONE`（旧版派发没有指纹）照常 |
 | `LEFTOVER <n>`（git status 相对 dirty 新增的脏文件 = worker 遗留） | 列出来，挂待决策「worker 遗留未提交改动：<文件>」，任务仍按其余检查定结论 |
 | `WEAKEN WARN` / `WEAKEN ERROR` | ERROR 当作有疑点；WARN 条目在 `TEST_CHANGES` 里都有理由 → 照常，备注加「⚠ 测试有改动：…」；有未说明的 → 待决策「测试改动需确认」 |
 | `RISK <n>`（路径命中 migration / auth / 计费 / Docker / CI / 依赖等；`package.json` / `pyproject.toml` 只在依赖段变化或 lock 文件变化时算） | **一律**在备注加「⚠ 高风险区域改动：<路径>」；`ASSUMPTIONS` 不是 `—` → 待决策「高风险区域内的自选方案需确认」（commit 保留） |
 | `ONLY_TESTS yes` / `no` | 供 VERIFY §2(a)「只动测试」判定 |
 | 退出码 2 | current 字段坏了：不判结论，挂待决策「验收脚本失败：<原样错误>」，转 E |
 
-2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900 .claude/auto/evidence/T-0NN.test`（第 4 个参数存验收证据），只看最后 15 行；Bash 工具 timeout 设 1000000。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → current 的 `reject_n` 加 1：加完是 1 → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程（写 `phase=review_pending` 与 `report_seen`），SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`；加完 ≥ 2 → FAILED；`FAIL_*` → FAILED。
-   - `FLAKY <n>`：新失败重跑后都是抖动（交付侧时红时绿，或开工版本上也红过）。不算失败、不计 noprog，其余检查照常；但交付运行是红的：不判自动验收，结论 `待验证`，备注加 `⚠ flaky 测试：<FLAKY 用例>`（不默认通过，要人确认）。`FAIL_NEW` 下面也列了 `FLAKY:` 的，只按稳定的 `NEW:` 定失败，备注顺带记一句 flaky 用例。
+2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900 .claude/auto/evidence/T-0NN.test`（第 4 个参数存验收证据），只看最后 15 行；Bash 工具 timeout 设 600000（上限）。测试套件本身要跑好几分钟的（新失败时还会重跑交付与基线，脚本在 `TASK_VERIFY_BUDGET` 秒内收手），用 `run_in_background` 跑、等完成通知再读输出尾部；被工具超时杀掉的同样改后台重跑一次，不要当成测试失败。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → current 的 `reject_n` 加 1：加完是 1 → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程（写 `phase=review_pending` 与 `report_seen`），SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`；加完 ≥ 2 → FAILED；`FAIL_*` → FAILED。
+   - `FLAKY <n>`：新失败重跑后都是抖动（交付侧时红时绿，或开工版本上也红过）。不算失败、不计 noprog，其余检查照常；但交付运行是红的：不判自动验收，结论 `待验证`，备注加 `⚠ flaky 测试：<FLAKY 用例>`（不默认通过，要人确认）。`FAIL_NEW` 下面也列了 `FLAKY:` 的，只按稳定的 `NEW:` 定失败，备注顺带记一句「flaky 用例（未计失败）：…」（不带 `⚠`，免得重做后一直挂着不默认通过）。
    - `UNVERIFIABLE`（`TEST_CMD` 的 `cd` 越出了工作区，有失败却没法在开工版本上比对）：不算失败、不计 noprog，结论 `待决策`「T-0NN 测试有失败，cd 越出工作区无法比对基线：<失败摘要>，是既有失败吗？」，commit 保留。交付运行通过时脚本直接给 `PASS`，不会走到这里。
 
 **未修的 High / Critical**：报告 `DERIVED` 里有任何一条 `级别` 是 High / Critical（安全的和一般的都算），就不判自动验收，结论直接 `待验证`，备注加 `默认通过：否；⚠ 遗留未修 High/Critical：<条目一句话>`。这类问题必须由人看过，不能靠超时关掉。

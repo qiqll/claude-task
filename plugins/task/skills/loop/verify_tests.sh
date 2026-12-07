@@ -11,13 +11,18 @@
 #     VERDICT: FLAKY <n>                  新失败重跑后全是抖动（交付侧时红时绿，或基线侧也红过），退出码 0；
 #                                         不算任务失败，但交付运行是红的，必须人工确认（列出 FLAKY: 用例）
 #     VERDICT: UNVERIFIABLE <原因>        有失败，但 cd 越出工作区，没法在开工版本上跑基线比对；不算任务失败，转待决策
-#   有新失败时，交付命令与基线命令各重跑 TASK_FLAKY_PROBE 次（默认 2，0 = 不重跑）：稳定的仍是 FAIL_NEW，抖动的
-#   列为 FLAKY:（部分抖动时 FAIL_NEW 只算稳定的）。重跑超时 → FAIL_TIMEOUT，重跑红了却解析不出用例 → FAIL_UNPARSED。
+#   有新失败时，交付命令与基线命令各重跑 TASK_FLAKY_PROBE 次（默认 2，0 = 不重跑，最多 5）。判抖动只认确凿的证据：
+#   交付侧某次重跑整体通过（退出码 0）→ 全部新失败都算抖动；重跑红了但某个新失败用例没出现，只在能确定它跑过时才算转绿
+#   （用例名模式、命令不带 -x / --exitfirst / --maxfail / --bail、输出没有 stopping after / Interrupted 等提前停的标记）；
+#   基线侧某次重跑同一用例（签名模式：同一签名）也红 → 该用例算抖动。稳定的仍是 FAIL_NEW，抖动的列为 FLAKY:。
+#   重跑有总预算 TASK_VERIFY_BUDGET 秒（默认 540，留在 Bash 工具 10 分钟上限内）：下一轮估计会超就不再重跑，没证据的按稳定算。
+#   重跑超时 → FAIL_TIMEOUT，重跑红了却解析不出用例 → FAIL_UNPARSED；首次基线已超时就不重跑。
 #   [evidence_file]：把交付运行输出最后 15 行与 VERDICT 行写进该文件（验收证据，见 /task:loop C4）。
 # 兼容 macOS（无 timeout 命令，用 perl alarm）。
 set -uo pipefail
 
 start="${1:-}"; cmd="${2:-}"; tmo="${3:-900}"; evid="${4:-}"
+[[ -n "$evid" && "$evid" != /* ]] && evid="$PWD/$evid"   # 相对调用目录，别等 cd 到 git 顶层后才解析
 [[ -n "$start" && -n "$cmd" ]] || { echo "用法: $0 <start_sha> '<test_cmd>' [timeout]" >&2; exit 2; }
 root="$(git rev-parse --show-toplevel)" || exit 2
 cd "$root"
@@ -100,20 +105,21 @@ verdict() {  # $1=退出码 $2=VERDICT 行正文；有证据文件就把交付�
   [[ -n "$evid" ]] && { mkdir -p "$(dirname "$evid")" && printf '%s\nVERDICT: %s\n' "$tail15" "$2" >"$evid"; }
   exit "$1"
 }
-out=$(mktemp); run "$root" "$out"; rc=$?
+tmpd=$(mktemp -d); wt=""
+cleanup() { [[ -n "$wt" ]] && git worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$tmpd"; }
+trap cleanup EXIT; trap 'exit 130' INT TERM   # 被 Bash 工具杀掉也不留基线 worktree / 临时文件
+out="$tmpd/out"; t0=$SECONDS; run "$root" "$out"; rc=$?; t_run=$((SECONDS - t0))
 tail15="$(tail -n 15 "$out")"; printf '%s\n' "$tail15"
-[[ $rc -eq 0 ]] && { rm -f "$out"; verdict 0 "PASS"; }
-[[ $rc -eq 142 ]] && { rm -f "$out"; verdict 1 "FAIL_TIMEOUT（${tmo}s）"; }
+[[ $rc -eq 0 ]] && verdict 0 "PASS"
+[[ $rc -eq 142 ]] && verdict 1 "FAIL_TIMEOUT（${tmo}s）"
 now=$(failed_ids "$out"); mode=ids
 [[ -z "$now" ]] && { now="$(sig_of "$out")"; mode=sig; }
-rm -f "$out"
-[[ "$now" == "SIG: " ]] && verdict 1 "FAIL_UNPARSED rc=$rc"
 (( outside )) && verdict 1 "UNVERIFIABLE cd 越出工作区（${cddir}），无法在开工版本上跑基线比对"
+[[ "$now" == "SIG: " ]] && verdict 1 "FAIL_UNPARSED rc=$rc"
 
 # ---- 3. 有失败：在 START 的临时 worktree 跑基线比对（软链未跟踪的环境目录）
-wt=$(mktemp -d)/base
-git worktree add -q --detach "$wt" "$start" || verdict 1 "FAIL_UNPARSED 无法建基线 worktree"
-cleanup() { git worktree remove --force "$wt" >/dev/null 2>&1; }
+git worktree add -q --detach "$tmpd/base" "$start" || verdict 1 "FAIL_UNPARSED 无法建基线 worktree"
+wt="$tmpd/base"
 for d in venv .venv backend/venv backend/.venv node_modules frontend/node_modules; do
   [[ -e "$root/$d" && ! -e "$wt/$d" ]] && ln -s "$root/$d" "$wt/$d"
 done
@@ -125,34 +131,40 @@ fails_of() {  # $1=输出文件 $2=退出码 → 失败集合（与 $now 同口�
   [[ -n "$ids" ]] || return 1
   printf '%s\n' "$ids"
 }
-bout=$(mktemp); run "$wt" "$bout" "$bbody"; brc=$?
+bout="$tmpd/bout"; t0=$SECONDS; run "$wt" "$bout" "$bbody"; brc=$?; t_run=$((t_run + SECONDS - t0))
 base_fail="$(fails_of "$bout" 1)"
-rm -f "$bout"
 new=$(comm -23 <(printf '%s\n' "$now") <(printf '%s\n' "$base_fail") | grep -v '^$' || true)
 
-# ---- 4. 新失败重跑：交付侧不是每次都红、或基线侧红过 → 抖动（FLAKY），不算本任务弄坏的
+# ---- 4. 新失败重跑：交付侧重跑整体通过、或基线侧也红过 → 抖动（FLAKY），不算本任务弄坏的
 flaky=""
-probe="${TASK_FLAKY_PROBE:-2}"; [[ "$probe" =~ ^[0-9]+$ ]] || probe=2
-if [[ -n "$new" && $probe -gt 0 ]]; then
-  seen_green=""; seen_base_red=""
+probe="${TASK_FLAKY_PROBE:-2}"; [[ "$probe" =~ ^[0-9]+$ ]] && probe=$((10#$probe)) || probe=2
+(( probe > 5 )) && probe=5
+budget="${TASK_VERIFY_BUDGET:-540}"; [[ "$budget" =~ ^[0-9]+$ ]] && budget=$((10#$budget)) || budget=540
+# 能否按单个用例判转绿：签名模式不行（签名常带端口 / 路径等随机内容）；带提前停参数的不行（没出现可能是没跑到）
+full_run=1
+[[ $mode == sig ]] && full_run=0
+for tok in $body; do case "$tok" in -x|--exitfirst|--maxfail*|--bail*|-[a-zA-Z]*x*) [[ "$tok" == --* || "$tok" == -x || "$tok" =~ ^-[a-wyzA-Z]*x ]] && full_run=0 ;; esac; done
+if [[ -n "$new" && $probe -gt 0 && $brc -ne 142 ]]; then
+  seen=""
   export RERUN=1
   for ((i = 1; i <= probe; i++)); do
-    o=$(mktemp); run "$root" "$o"; r=$?
-    [[ $r -eq 142 ]] && { rm -f "$o"; cleanup; verdict 1 "FAIL_TIMEOUT（重跑 ${tmo}s）"; }
-    f="$(fails_of "$o" $r)" || { rm -f "$o"; cleanup; verdict 1 "FAIL_UNPARSED 重跑失败但解析不出用例 rc=$r"; }
-    rm -f "$o"
-    seen_green="$seen_green$(comm -23 <(printf '%s\n' "$new") <(printf '%s\n' "$f" | sort -u) | grep -v '^$')"$'\n'
-    o=$(mktemp); run "$wt" "$o" "$bbody"; r=$?
-    [[ $r -eq 142 ]] && { rm -f "$o"; cleanup; verdict 1 "FAIL_TIMEOUT（基线重跑 ${tmo}s）"; }
-    f="$(fails_of "$o" 1)"   # 基线侧只看红过哪些，解析不出就当没红过
-    rm -f "$o"
-    seen_base_red="$seen_base_red$(comm -12 <(printf '%s\n' "$new") <(printf '%s\n' "$f" | sort -u) | grep -v '^$')"$'\n'
+    (( SECONDS + t_run > budget )) && { echo "  （重跑预算 ${budget}s 不够第 $i 轮，余下按稳定失败算）"; break; }
+    o="$tmpd/re"; run "$root" "$o"; r=$?
+    [[ $r -eq 142 ]] && verdict 1 "FAIL_TIMEOUT（重跑 ${tmo}s）"
+    (( r == 0 )) && { seen="$seen$new"$'\n'; break; }   # 整体通过：全部新失败都是抖动
+    f="$(fails_of "$o" $r)" || verdict 1 "FAIL_UNPARSED 重跑失败但解析不出用例 rc=$r"
+    if (( full_run )) && ! grep -qiE 'stopping after|interrupted|bail' "$o"; then
+      seen="$seen$(comm -23 <(printf '%s\n' "$new") <(printf '%s\n' "$f" | sort -u) | grep -v '^$')"$'\n'
+    fi
+    run "$wt" "$o" "$bbody"; r=$?
+    [[ $r -eq 142 ]] && verdict 1 "FAIL_TIMEOUT（基线重跑 ${tmo}s）"
+    f="$(fails_of "$o" 1)"   # 基线侧只认同一用例 / 同一签名红过；解析不出就当没红过
+    seen="$seen$(comm -12 <(printf '%s\n' "$new") <(printf '%s\n' "$f" | sort -u) | grep -v '^$')"$'\n'
   done
   unset RERUN
-  flaky="$(printf '%s%s' "$seen_green" "$seen_base_red" | grep -v '^$' | sort -u)"
+  flaky="$(printf '%s' "$seen" | grep -v '^$' | sort -u)"
   new="$(comm -23 <(printf '%s\n' "$new") <(printf '%s\n' "$flaky") | grep -v '^$' || true)"
 fi
-cleanup
 
 [[ -n "$flaky" ]] && printf '%s\n' "$flaky" | sed 's/^/  FLAKY: /'
 if [[ -n "$new" ]]; then

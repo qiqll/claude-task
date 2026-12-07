@@ -142,7 +142,7 @@ export function verifyTimeoutOf(md: string): number {
 }
 
 /** Marks that keep a 待验证 task from passing by default (VERIFY.md §3.2). */
-export const VERIFY_HOLD = /默认通过[：:]\s*否|⚠\s*高风险区域改动|⚠\s*测试有改动|⚠\s*flaky 测试/
+export const VERIFY_HOLD = /默认通过[：:]\s*否|⚠\s*高风险区域改动|⚠\s*测试有改动|⚠\s*flaky 测试|外部验证[：:]/
 
 /**
  * Where a 待验证 task stands against the timeout, in whole local days from `verifySince`:

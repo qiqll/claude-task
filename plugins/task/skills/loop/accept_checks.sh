@@ -4,8 +4,8 @@
 #     没有报告（FAILED 回滚前核对）时 COMMITS 传 '—'：提交归属只看 message 是否含任务 ID
 #   accept_checks.sh --dirty：输出此刻的脏文件路径（逗号分隔、原始 UTF-8、不转义），派发时记进 current 的 dirty=
 #     与本脚本、worker_progress.sh 的比较口径一致；手拼 git status --porcelain 会把中文路径转义成 "\346…"，比不上
-#   accept_checks.sh --def T-0NN：派发时冻结任务定义（优先级 / 标题 / 验收 / 验收方式 / 外部验证）到 .claude/auto/def，
-#     输出指纹（记进 current 的 def_hash=）；backlog 里找不到该任务行时退出码 2
+#   accept_checks.sh --def T-0NN：派发时冻结任务定义（优先级 / 标题 / 验收 / 验收方式 / 外部验证 / 默认通过）到 .claude/auto/def，
+#     输出指纹（记进 current 的 def_hash=）；backlog 里找不到该任务行时退出码 2（此时 .claude/auto/def 已删，不留上一个任务的）
 #   accept_checks.sh --evidence <current 文件>：把 verify_tests.sh 写的 .claude/auto/evidence/T-0NN.test 与 current 的
 #     开工提交、定义指纹合成 .claude/auto/evidence/T-0NN.md（归档时抄进 dev-progress），run.log 追加 EVIDENCE 行
 #   输出（每项一行，顺序固定；列表项另起缩进行）：
@@ -35,7 +35,7 @@ porcelain_paths() {
 }
 if [[ "${1:-}" == "--dirty" ]]; then porcelain_paths | paste -sd, -; exit 0; fi
 
-# 任务定义：所在优先级表、标题、备注里第一条「验收：」「验收方式：」「外部验证：」子句（子句按 ；/;/ · 切），每行 key=value
+# 任务定义：所在优先级表、标题、备注里第一条「验收：」「验收方式：」「外部验证：」「默认通过：」子句（子句按 ；/;/ · 切，冒号全角半角都认），每行 key=value
 def_text() {
   awk -v id="$1" '
     function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
@@ -45,14 +45,15 @@ def_text() {
       line = $0; gsub(/\\\|/, "\001", line)
       n = split(line, c, "|"); if (n < 8 || trim(c[2]) != id) next
       note = c[7]; gsub(/；|;| · /, "\002", note)
-      m = split(note, cl, "\002"); acc = ""; how = ""; ext = ""
+      m = split(note, cl, "\002"); acc = ""; how = ""; ext = ""; dp = ""
       for (i = 1; i <= m; i++) {
         t = trim(cl[i])
-        if (acc == "" && index(t, "验收：") == 1) acc = t
-        else if (how == "" && index(t, "验收方式：") == 1) how = t
-        else if (ext == "" && index(t, "外部验证：") == 1) ext = t
+        if (acc == "" && t ~ /^验收(：|:)/) acc = t
+        else if (how == "" && t ~ /^验收方式(：|:)/) how = t
+        else if (ext == "" && t ~ /^外部验证(：|:)/) ext = t
+        else if (dp == "" && t ~ /^默认通过(：|:)/) dp = t
       }
-      out = "优先级=" sec "\n任务=" trim(c[3]) "\n验收=" acc "\n验收方式=" how "\n外部验证=" ext
+      out = "优先级=" sec "\n任务=" trim(c[3]) "\n验收=" acc "\n验收方式=" how "\n外部验证=" ext "\n默认通过=" dp
       gsub(/\001/, "\\|", out); print out; found = 1; exit
     }
     END { exit found ? 0 : 1 }' .claude/backlog.md
@@ -60,6 +61,7 @@ def_text() {
 sha() { { command -v shasum >/dev/null && shasum -a 256 || sha256sum; } | cut -c1-16; }
 if [[ "${1:-}" == "--def" ]]; then
   [[ -n "${2:-}" ]] || { echo "用法: $0 --def T-0NN" >&2; exit 2; }
+  rm -f .claude/auto/def
   d="$(def_text "$2")" || { echo "backlog 里找不到 $2" >&2; exit 2; }
   mkdir -p .claude/auto && printf '%s\n' "$d" >.claude/auto/def
   printf '%s\n' "$d" | sha; exit 0
@@ -73,14 +75,18 @@ task="$(field task)"; start="$(field start_sha)"; dirty="$(field dirty)"; def_ha
 [[ -n "$task" ]] || { echo "current 缺少 task" >&2; exit 2; }
 if (( evidence )); then
   ev=".claude/auto/evidence/$task"
-  [[ ! -f "$ev.test" && -f "$ev.md" ]] && { echo "$ev.md"; exit 0; }   # 已合成过（落盘中断后续跑）
-  [[ -f "$ev.test" ]] || { echo "没有 $ev.test（verify_tests.sh 第 4 个参数没给？）" >&2; exit 2; }
-  verdict="$(sed -n 's/^VERDICT: //p' "$ev.test" | tail -n 1)"
-  { echo "开工提交 \`${start:0:7}\` · 定义指纹 \`${def_hash:-—}\` · 测试 ${verdict:-—}"
-    echo '```'; grep -v '^VERDICT: ' "$ev.test"; echo '```'; } >"$ev.md"
-  rm -f "$ev.test"
-  printf '%s | %s | EVIDENCE | start=%s def=%s test=%s\n' "$(date '+%F %T')" "$task" "${start:0:7}" "${def_hash:-—}" "${verdict%% *}" >>.claude/auto/run.log
-  echo "$ev.md"; exit 0
+  # 可重跑：.test 在就（重新）合成 md；run.log 的 EVIDENCE 行同一开工提交只记一次；最后才删 .test
+  if [[ -f "$ev.test" ]]; then
+    verdict="$(sed -n 's/^VERDICT: //p' "$ev.test" | tail -n 1)"
+    # 输出尾部按 4 空格缩进成代码块：里面的 ``` 或 ### T-xxx 不会切断 dev-progress 的记录
+    { echo "开工提交 \`${start:0:7}\` · 定义指纹 \`${def_hash:-—}\` · 测试 ${verdict:-—}"; echo
+      grep -v '^VERDICT: ' "$ev.test" | sed 's/^/    /'; } >"$ev.md"
+    grep -qF "| $task | EVIDENCE | start=${start:0:7} " .claude/auto/run.log 2>/dev/null ||
+      printf '%s | %s | EVIDENCE | start=%s def=%s test=%s\n' "$(date '+%F %T')" "$task" "${start:0:7}" "${def_hash:-—}" "${verdict%% *}" >>.claude/auto/run.log
+    rm -f "$ev.test"
+  fi
+  if [[ -f "$ev.md" ]]; then echo "$ev.md"; else echo "NONE"; fi   # 都不在：已归档过或没存证据，照常往下走
+  exit 0
 fi
 git rev-parse --verify -q "${start:-x}^{commit}" >/dev/null || { echo "current 的 start_sha 无效: $start" >&2; exit 2; }
 in_dirty() { case ",$dirty," in *",$1,"*) return 0 ;; esac; return 1; }
