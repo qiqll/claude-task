@@ -215,28 +215,4 @@ Known limits: workers run serially, the weakened-test check can't catch loosened
 
 ## 提交到列表 / 周刊用的文字
 
-**awesome-claude-code（走 Issues 页的 "Recommend a new resource" 表单，不要提 PR）：**
-- Name: `claude-task`
-- Category: Plugins（没有就选 Workflows）
-- Link: `https://github.com/qiqll/claude-task`
-- Description（一行，不要 emoji 和营销腔）：
-```
-Backlog-driven task loop for Claude Code: a dispatcher sends each task to a fresh worker agent, re-runs tests, detects weakened tests, and shows progress in a side pane. Never pushes or runs on main.
-```
-
-**HelloGitHub（在 https://hellogithub.com/periodical 右上「提交项目」，需登录；入口以 LAUNCH.md §6 为准）：**
-```
-项目地址：https://github.com/qiqll/claude-task
-类别：其它（AI / 效率工具）
-项目标题：让 Claude Code 自己加班的任务池插件
-项目描述：Claude Code 插件。需求用口语丢进仓库里的 Markdown 任务池，调度员把每个任务派给全新上下文的后台 agent 实施，经代码审查后亲自重跑测试、检测测试是否被改弱，验收通过才算交付；高风险改动先问人，不碰 main、不 push。右侧面板实时展示进度。
-亮点：护栏完整，敢挂机；状态全是纯文本文件，可读可改；中英双语界面。
-截图：https://raw.githubusercontent.com/qiqll/claude-task/main/docs/promo/assets/xhs-2-panel.png
-```
-
-**阮一峰《科技爱好者周刊》（在 ruanyf/weekly 提 issue，周二到周四提交，没选上不要重投）：**
-```
-标题：claude-task：Claude Code 的任务池插件
-链接：https://github.com/qiqll/claude-task
-介绍：一个 Claude Code 插件，把需求变成仓库里的 Markdown 工单，由后台 agent 逐个实施，调度员重跑测试验收后才算交付，进度在终端面板里实时显示。（作者自荐）
-```
+已迁到 [submissions.md](submissions.md)：每个收录渠道一节，字段名照抄渠道表单（awesome-claude-code、HelloGitHub、阮一峰周刊、Console.dev、DevHunt 等）。

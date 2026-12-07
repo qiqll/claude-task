@@ -94,7 +94,7 @@ docs/promo/publish.sh         # 推送 main+tag、设置 About/topics、开启 P
 
 ### 6.3 节奏
 
-1. **仓库公开、第 1–5 节做完后即可做（被动收录）**：claudemarketplaces.com（先搜再提）、Anthropic 官方目录、composio-community PR。awesome-claude-code 的 14 天条件已满足，但作者建议先有用户再提交、而且只能试一次，等有一些真实用户 / star 后再提。提交文字：awesome-claude-code 见 posts.md 末尾，其余渠道的材料由 T-021（`submissions.md`）补齐。
+1. **仓库公开、第 1–5 节做完后即可做（被动收录）**：claudemarketplaces.com（先搜再提）、Anthropic 官方目录、composio-community PR。awesome-claude-code 的 14 天条件已满足，但作者建议先有用户再提交、而且只能试一次，等有一些真实用户 / star 后再提。各渠道的提交文字（按表单字段整理）见 [`submissions.md`](submissions.md)。
 2. **主动推广前置**：demo GIF / 录屏（所有社区帖都需要，见第 4 节）、真实使用案例与数字。
 3. **官方目录通过后（约 3 周，未确认）**：文案可以写「已上架 Anthropic 目录」（实际进的是社区 marketplace `claude-community`，不要写成「官方 marketplace」），但不要写「在 Discover 里能搜到」；先在 r/ClaudeCode 每周 showcase 帖试水。
 4. **之后集中一周发**：Show HN（美东工作日上午，首条评论自己写）、HelloGitHub / 阮一峰周刊（编辑周期长，尽早投）、V2EX、掘金、r/ClaudeAI、X 等，发前各自核实版规。
