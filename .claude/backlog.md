@@ -61,12 +61,15 @@
 | T-023 | 验收加「先红后绿」：交付新增 / 改过的测试叠到开工提交上重跑，必须是红的，证明测试真覆盖了本次改动（对标 dsh-task-suite 1.2.4 T-024 系列） | 验收 | 待开始 | — | 参考 dsh-task-suite lib/verify.js 与 CHANGELOG 1.2.4–1.2.5（按用例 id 归因、overlay 只盖测试文件与入口、两遍重跑隔离字节码缓存、无法归因转待决策只给一次机会、cd 越界判 UNVERIFIABLE）。dsh 迭代了 4 轮才稳，先出方案再动手。验收：verify_tests.sh 新增红转绿判定，临时仓库脚本覆盖「测试天然会过 → 失败」「新测试先红后绿 → 通过」「无法归因 → 待决策」三种情形（AI 拟，可改） |
 | T-024 | 派发前检查工作区脏文件：tick 派发时提醒，backlog 设 `requireCleanTree` 时改挂待决策（对标 dsh 1.2.4 T-022） | 调度 | 待开始 | — | 现在只记 dirty 不提醒。验收：loop SKILL B5 有提醒与可选挂起规则，同一状况只挂一条（AI 拟，可改） |
 | T-025 | 看门狗 nudge→停止的宽限（现写死 40 分钟）与 3 小时硬超时改为可配置（对标 dsh 1.2.3 / 1.2.4） | 调度 | 待开始 | — | 验收：tick.sh / worker_progress.sh 读配置，缺省值不变，非法值回落默认（AI 拟，可改） |
+| T-026 | 验收证据记录测试耗时：verify_tests.sh 把交付运行 / 基线 / 重跑各自耗时写进证据文件，accept_checks.sh --evidence 写进 run.log 的 EVIDENCE 行，面板显示「测试耗时 / 任务耗时」占比 | 验收 | 待开始 | — | 目的：先拿数据判断测试是否是开发效率瓶颈，再决定是否做 T-029。脚本里已有 t_run。验收：临时仓库跑 verify_tests.sh（PASS 与 FAIL_NEW 各一次）后证据文件与 EVIDENCE 行含秒数，旧格式 EVIDENCE 行面板不报错，bun test hooks 全绿（AI 拟，可改） |
+| T-027 | 基线结果缓存，省掉 worker 开工基线测试：调度员验收 PASS 时记下「HEAD 去掉 .claude/ 后的树指纹 + TEST_CMD」，下个任务派发时开工版本只差 .claude/ 改动且命令相同，就在派发消息里告诉 worker 基线已验证为绿、跳过 /task:auto Step 1.4 | 验收 | 待开始 | — | 缓存由调度员写在 .claude/auto/ 下，worker 不能写，不破坏「不信 worker 自述」；worker 换了 TEST_CMD 或树指纹不符时照常跑基线。verify_tests.sh 需要基线时也可复用同一缓存的失败集合（可选）。验收：临时仓库脚本覆盖「仅 .claude 变化 → 命中」「代码变化 → 不命中」「命令不同 → 不命中」三种情形，loop / auto SKILL 写明派发消息字段与跳过条件（AI 拟，可改） |
+| T-028 | worker 开发中只跑相关测试：/task:auto Step 3 规定迭代时只跑改动 / 新增的测试文件，完整 TEST_CMD 范围只在 Step 4.3 门禁跑一次；init 模板与 auto 技能提示项目测试口径可用并行（如 pytest -n auto） | 调度 | 待开始 | — | 不改 TEST_CMD 的覆盖要求与调度员重跑；先确认 verify_tests.sh 能解析 xdist 输出的 FAILED 行（加一条用例覆盖）。验收：auto SKILL 有明确规则，verify_tests.sh 对 pytest -n 风格输出能正确提取失败用例名（AI 拟，可改） |
 
 ## P3 — 想法池
 
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
-| — | 暂无 | | | | |
+| T-029 | 分层回归：单任务只跑受影响测试（pytest-testmon / vitest related / jest --findRelatedTests / go 改动包），每 N 个任务或循环空闲 / 停机前跑一次全量，红了只用失败用例 bisect 定位任务并 revert 挂待决策 | 验收 | 待开始 | T-026 | 只录不做：等 T-026 的数据证明测试耗时确是瓶颈再提级。代价：自动验收要等批次全量绿才关、revert 冲突要处理（AI 拟，可改） |
 
 ---
 
@@ -97,5 +100,5 @@
 ## ID 分配规则
 
 - 格式 `T-NNN`，三位数字，全局递增，**永不复用**（即使任务取消）
-- 下一个可用 ID：**T-026**（AI 录入后须更新此行）
+- 下一个可用 ID：**T-030**（AI 录入后须更新此行）
 - 人工阻塞事项用 `H-NNN`，下一个可用：**H-006**
