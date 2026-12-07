@@ -232,6 +232,7 @@ Then change `/task-add`, `/task-next`, `/task-loop`, `/task-status` in your proj
 ```sh
 claude plugin validate plugins/task
 claude plugin test plugins/task
+bash tests/verify_tests_xdist.sh     # verify_tests.sh parsing of pytest-xdist output
 claude --plugin-dir plugins/task     # load from source
 ```
 

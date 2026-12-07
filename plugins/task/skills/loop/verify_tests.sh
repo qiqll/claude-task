@@ -109,7 +109,7 @@ base_body() {  # 基线版本里不存在的路径参数（本任务新增的测
   done
   printf '%s' "${out# }"
 }
-failed_ids() {  # pytest / vitest / jest / go test / node --test 的失败用例名
+failed_ids() {  # pytest（含 xdist -n：只认行首的 short test summary，[gwN] 进度行不算）/ vitest / jest / go test / node --test 的失败用例名
   {
     # pytest / vitest / jest
     grep -oE '^(FAILED|ERROR) [^ ]+|^ *(FAIL|×|✗) .+' "$1" | sed -E 's/^(FAILED|ERROR) //; s/^ *(FAIL|×|✗) //; s/ - .*$//'

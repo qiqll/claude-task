@@ -52,6 +52,8 @@ argument-hint: "T-0NN（必填，由调度员指定）"
 遵循项目 `CLAUDE.md` 与开发指南（如有）。大型 registry / sprint 文档只 Grep 定位读片段。
 
 - **省上下文**：你的上下文要撑完整个任务。自己跑测试时用安静模式（如 `pytest -q --tb=short`），输出长就只看尾部（`… 2>&1 | tail -40`；这只限你自己看，报告里的 `TEST_CMD` 仍按第 6 条硬约束写）。要扫很多文件才能定位时派 `Explore` 子 agent 去找，只拿结论；不要整篇 Read 大文件，先 Grep 定位再按行读。
+- **开发中只跑相关测试**：写代码、调试、修 review 发现的过程中，只跑本任务改动 / 新增的测试文件（加上直接测被改模块的那几个文件），不要每改一处就跑完整 `TEST_CMD` 范围。完整范围在 Step 4.3 跑一次（review 修复之后）就够；4.3 之后又改了代码，再跑一次完整范围。这只省你自己的迭代时间，`TEST_CMD` 的覆盖要求（第 6 条）和调度员的重跑都不变。
+- **并行**：项目 `CLAUDE.md` 的测试口径写了并行参数（如 `pytest -n auto`，需项目已装 pytest-xdist）就照用，`TEST_CMD` 也可以带；没写就不要自己加，更不要为此装依赖（依赖增删属高风险）。
 - 若环境里有对应的专业 agent 就派发（schema/迁移 → `database-performance-expert`；新模块 / 5+ 文件重构 → `software-architect`；新前端页面 → `elite-ui-ux-designer`），没有就自己按同样标准做；项目 `CLAUDE.md` 有调度规则的以项目为准。
 - **范围收敛**：只做本任务。顺手发现的问题不要顺手修 —— 写进报告 `DERIVED`。
 - 每完成一个逻辑单元就 commit（只 add 自己改的文件），message 带任务 ID。
@@ -64,7 +66,7 @@ argument-hint: "T-0NN（必填，由调度员指定）"
 1. 派 `code-reviewer` 审查 `START_SHA..HEAD` 全部改动。涉及认证授权 / 用户输入 / 文件上传 / 加密时追加 `security-analyst`。
    - **若你无法派发子 agent**（工具不可用或报错）：跳过本步与第 2 步，返回 `RESULT: GATE_PENDING_REVIEW`，由调度员代为审查后把发现发回给你继续修。
 2. 修复 High / Critical；Medium 能修则修，不修的写进 `DERIVED`；Low 标注跳过原因。修复独立 commit，前缀 `fix: review 修复 —`。
-3. 重跑测试，对照基线：**不得出现新的失败**。新失败修不好 → 返回 `RESULT: FAILED`，不要硬交。
+3. 按 `TEST_CMD` 的完整范围重跑测试（开发中只跑相关文件的，这里是完整范围的那一次），对照基线：**不得出现新的失败**。新失败修不好 → 返回 `RESULT: FAILED`，不要硬交。
 4. `git status --porcelain` 确认：除开工时的脏文件外，没有你遗留的未提交改动。
 
 ## Step 5: 返回报告

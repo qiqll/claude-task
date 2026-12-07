@@ -232,6 +232,7 @@ rm -rf ~/.claude/skills/task-{init,add,next,loop,auto,status}
 ```sh
 claude plugin validate plugins/task
 claude plugin test plugins/task
+bash tests/verify_tests_xdist.sh     # verify_tests.sh 解析 pytest-xdist 输出
 claude --plugin-dir plugins/task     # 从源码加载
 ```
 
