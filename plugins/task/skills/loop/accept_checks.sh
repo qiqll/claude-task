@@ -20,6 +20,7 @@
 #     WEAKEN OK | WEAKEN WARN <n> | WEAKEN ERROR              check_test_weakening.sh 的结论，WARN 原文另起行
 #     RISK NONE | RISK <n>                                    命中高风险区域的路径（依赖清单只在依赖段变化时算）
 #     ONLY_TESTS yes|no                                       VERIFY §2(a)「只动测试」
+#     REDGREEN yes|no                                         任务定义有「验收方式：红转绿」：verify_tests.sh 要加 --red-green
 #   退出码：0=跑完（结论看输出）  2=用法 / current 字段错误
 # 兼容 macOS bash 3.2 + BSD 工具，也兼容 GNU。
 set -uo pipefail
@@ -38,7 +39,7 @@ porcelain_paths() {
 }
 if [[ "${1:-}" == "--dirty" ]]; then porcelain_paths | paste -sd, -; exit 0; fi
 
-# 任务定义：所在优先级表、标题、备注里第一条「验收：」「验收方式：」「外部验证：」「默认通过：」子句（子句按 ；/;/ · 切，冒号全角半角都认），每行 key=value
+# 任务定义：所在优先级表、标题、备注里第一条「验收：」「外部验证：」「默认通过：」子句和全部「验收方式：」子句（子句按 ；/;/ · 切，冒号全角半角都认），每行 key=value
 def_text() {
   awk -v id="$1" '
     function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
@@ -52,7 +53,7 @@ def_text() {
       for (i = 1; i <= m; i++) {
         t = trim(cl[i])
         if (acc == "" && t ~ /^验收(：|:)/) acc = t
-        else if (how == "" && t ~ /^验收方式(：|:)/) how = t
+        else if (t ~ /^验收方式(：|:)/) how = how (how == "" ? "" : "、") t   # 自动 / 红转绿可能各写一条，都要冻结
         else if (ext == "" && t ~ /^外部验证(：|:)/) ext = t
         else if (dp == "" && t ~ /^默认通过(：|:)/) dp = t
       }
@@ -234,4 +235,11 @@ if [[ -n "$changed" ]]; then
   done <<< "$changed"
 fi
 echo "ONLY_TESTS $only"
+
+# ---- 先红后绿：派发时冻结的定义或现在的任务行里有「验收方式：红转绿」就要（两处取并集：删掉标记也关不掉）
+rg=no
+grep -qE '^验收方式=.*红转绿' .claude/auto/def 2>/dev/null && rg=yes
+[[ -n "${now_def:-}" ]] || now_def="$(def_text "$task")" || now_def=""   # DEF NONE 时上面没取
+printf '%s\n' "$now_def" | grep -qE '^验收方式=.*红转绿' && rg=yes
+echo "REDGREEN $rg"
 exit 0
