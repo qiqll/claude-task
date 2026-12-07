@@ -62,7 +62,7 @@ argument-hint: "[T-0NN] 可选，指定任务 ID；留空则由 AI 按优先级�
 1. 调 `code-reviewer` 审查本轮全部改动。
 2. 修复 High / Critical；Medium 酌情；Low 标注跳过原因。
 3. 若任务涉及认证授权 / 用户输入 / 文件上传 / 加密，追加 `security-analyst`。
-4. 跑项目的回归测试（Python 项目 `pytest -x -q`，其他栈用项目 `CLAUDE.md` 指定的命令）。**测试失败必须处理** —— 若确认是既有失败（与本轮无关），用基线 worktree 验证（`bash ${CLAUDE_PLUGIN_ROOT}/skills/loop/verify_tests.sh <开工 SHA> '<测试命令>'` 会自动在开工版本的临时 worktree 里跑基线并比对；**不要用 `git stash`**，stash 栈跨 worktree 共享）后在简报里注明，不要笼统说"不相关"。脚本输出 `FLAKY` 说明新失败重跑后时红时绿：简报里列出这些用例，备注加 `⚠ flaky 测试：<用例>`（不会到期默认通过）；输出 `UNVERIFIABLE` 说明测试命令 `cd` 出了项目、没法比对，改用项目内路径重跑。
+4. 跑项目的回归测试（Python 项目 `pytest -x -q`，其他栈用项目 `CLAUDE.md` 指定的命令）。**测试失败必须处理** —— 若确认是既有失败（与本轮无关），用基线 worktree 验证（`bash ${CLAUDE_PLUGIN_ROOT}/skills/loop/verify_tests.sh <开工 SHA> '<测试命令>'` 会自动在开工版本的临时 worktree 里跑基线并比对；**不要用 `git stash`**，stash 栈跨 worktree 共享）后在简报里注明，不要笼统说"不相关"。脚本输出 `FLAKY` 说明新失败重跑后时红时绿：简报里列出这些用例，备注加 `⚠ flaky 测试：<用例>`（不会到期默认通过）；输出 `UNVERIFIABLE` 说明测试命令 `cd` 出了项目、没法比对，改用项目内路径重跑。任务备注有 `验收方式：红转绿` 时加 `--red-green`（`verify_tests.sh --red-green <开工 SHA> '<测试命令>'`）：新增 / 改过的测试叠到开工版本上必须是红的，`FAIL_NOT_RED` / `RED_GREEN_AMBIGUOUS` 说明测试没证明覆盖了本次改动，补一个开工版本上会红的用例再交。
 5. 修复项独立 commit，message 前缀 `fix: review 修复 —`。
 
 ## Step 5: 归档与交付
