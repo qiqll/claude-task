@@ -51,7 +51,7 @@
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
 | T-020 | 按 2026-12-03 渠道核实调研更新 `docs/promo/LAUNCH.md` §6 收录 / 推广渠道表（提交方式、门槛、核实状态、日期） | 推广 | 待验证 | — | 输入：`docs/promo/channels-research-2026-12-03.md`（已落盘）。注意旧表中「上架后进 Discover」不成立、claude-plugins.dev 疑似下线、awesome-claude-code 门槛为 14 天或 100 star。验收：§6 每个渠道有具体 URL、门槛、核实状态和核实日期，与调研文件一致（AI 拟，可改） · 自动交付（2026-12-07）：commits 0c587b9 7548cd6；验收：调度员重跑 `bash tests/launch_channels_test.sh` PASS（ALL OK）；假设：调研只给名称的渠道（ccplugins、quemsah、composio、davila7 仓库及 Reddit、V2EX、即刻、掘金、小红书、X、开源中国、Gitee）按名称补了地址、核实状态照抄调研未升级、合并行拆成每渠道一行、§6 拆为 6.1 被动收录 / 6.2 主动推广 / 6.3 节奏（详细排期留给 T-022） · 待验证起：2026-12-07 · 怎么验：跑 `bash tests/launch_channels_test.sh` 末行 ALL OK → 打开 docs/promo/LAUNCH.md 第 6 节对照 docs/promo/channels-research-2026-12-03.md 抽查几行 URL、门槛、核实状态 → 确认不再出现「上架后进 Discover」和「claude-plugins.dev 自动抓取」 |
-| T-021 | 为各收录渠道准备可直接粘贴的提交材料 `docs/promo/submissions.md`（官方目录表单、claudemarketplaces.com、awesome-claude-code 表单、composio-community/awesome-claude-plugins PR、HelloGitHub、阮一峰周刊、Console.dev、DevHunt 等） | 推广 | 待开始 | T-020 | 迁移并更新 posts.md 末尾「提交到列表」一节。验收：T-020 表中每个被动收录渠道都有一节，字段名与渠道表单一致，描述用 0.3.13 口径（AI 拟，可改） |
+| T-021 | 为各收录渠道准备可直接粘贴的提交材料 `docs/promo/submissions.md`（官方目录表单、claudemarketplaces.com、awesome-claude-code 表单、composio-community/awesome-claude-plugins PR、HelloGitHub、阮一峰周刊、Console.dev、DevHunt 等） | 推广 | 进行中 | T-020 | 迁移并更新 posts.md 末尾「提交到列表」一节。验收：T-020 表中每个被动收录渠道都有一节，字段名与渠道表单一致，描述用 0.3.13 口径（AI 拟，可改） |
 
 ## P2 — 增强 / 技术债
 
