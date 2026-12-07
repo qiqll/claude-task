@@ -34,6 +34,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `.claude/auto/notified` | `notify.sh` | 已发通知的去重键（不用手动维护） |
 | `.claude/auto/dispatcher` | 插件钩子 | 调度员会话 id（不用手动维护） |
 | `.claude/auto/verify-checked` | 调度员 | 当天已做过待验证到期检查的日期（`date +%F`） |
+| `.claude/auto/dirty-warned` | 调度员 | 上次提醒过的工作区脏文件清单（B5），同一批不重复提醒 |
 | `.claude/auto/idle-sig` | `tick.sh --mark-idle` | 进入空闲时 backlog / dev-plan 的指纹；没变心跳就不唤醒你 |
 | `.claude/auto/def` | `accept_checks.sh --def` | 派发时冻结的任务定义（优先级 / 标题 / 验收 / 验收方式 / 外部验证），被改时照它恢复 |
 | `.claude/auto/green` | `verify_tests.sh` | 绿基线缓存：哪些测试命令在哪份代码上刚验证全绿（只认本次循环内、12 小时内的），派发时用 `verify_tests.sh --green` 查 |
@@ -83,8 +84,15 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    - 跳过 `待决策` / `阻塞` / `待验证` / `已完成`，以及「自动失败×2」的、**仍在 P3 表里**且备注含「AI 衍生 P3，只录不做」的。需求方已把它挪到 P0–P2 表（提级）却忘了删这句时，照常派发，开工登记时顺手把这句删掉。
    - `dev-plan.md` 当前批次里标「需需求方定 / 先不排」的任务 → 不派发，挪进「待决策」表（问题从 dev-plan 理由里抄），按「通知需求方」发通知（去重键 `T-0NN:待决策:plan`），然后继续挑。
    - P0 永远最先。无可做任务 → 转 D。
-5. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`def_hash=$(bash $SK/accept_checks.sh --def T-0NN)`（冻结验收标准等定义，防止派发后被改窄；退出码非 0 = backlog 里找不到这行，不派发：状态改回 `待开始`，挂待决策「T-0NN 的任务行解析不出，请检查表格格式」，转 B4 挑下一个）、`nonce=$(openssl rand -hex 4)`、`green=$(bash $SK/verify_tests.sh --green)`（此刻代码上已验证全绿的测试命令，多半是上个任务验收时跑的；没有就是空）；`rm -f .claude/auto/evidence/T-0NN.*`（上一轮的证据作废）。
-6. **派发 worker**：Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。prompt 只给：
+5. **工作区脏文件检查**（开工登记之前）：先取 `dirty=$(bash $SK/accept_checks.sh --dirty)`（B2 已保证 backlog / dev-plan / dev-progress 干净，开工提交只改它们，所以此刻的值就是开工时的值，下文登记时直接沿用）。
+   - **为空**：待决策表里若有问题以「派发前工作区有未提交文件」开头的行（下文挂的那条）→ 删该行，行里的任务改回 `待开始`，随下面的开工提交一起 commit；`rm -f .claude/auto/dirty-warned`。照常往下。
+   - **不为空，backlog 没设 `requireCleanTree`**（`grep -qE '^\*\*requireCleanTree(：|:)\*\*[[:space:]]*(on|是|true)' .claude/backlog.md` 不成立）→ 照常派发；`dirty` 与 `.claude/auto/dirty-warned` 的内容不同时（没有这个文件也算不同），在 B7 给需求方的那句话后面加一句提醒「工作区有 N 个未提交文件（<前 3 个路径>…），worker 不会碰也不会提交；不是你正在改的请提交或撤销」，然后把 `dirty` 原样写进 `dirty-warned`。相同就不再提醒：同一批脏文件只提醒一次。不发通知。
+   - **不为空，且设了 `requireCleanTree`** → **不派发**、不做开工登记、不写 current：
+     - 待决策表里已有问题以「派发前工作区有未提交文件」开头的行 → 同一状况只挂一条：不加行、不改任务状态、不发通知，直接转 D。
+     - 没有 → 本任务状态改 `待决策`，待决策表加一行：任务 `T-0NN`，问题「派发前工作区有未提交文件：<前 5 个路径>…（共 N 个），backlog 设了 requireCleanTree，暂停派发」，选项「A 提交或撤销这些文件后回复 qtask -d T-0NN 已清理（推荐）/ B 去掉 backlog 的 requireCleanTree 行后回复，以后只提醒不挂起」；commit `docs(task): T-0NN 工作区不干净，暂停派发`；按「通知需求方」发通知（去重键 `dirty-tree:<dirty 的 md5 前 8 位>`，消息如「T-0NN 待决策：工作区有未提交文件，暂停派发，清理后回复 qtask -d T-0NN 已清理」）；转 D。其他任务面对的是同一个工作区，不再逐个挂。
+     - 需求方答复后按 B3 回到 `待开始`；再挑到时重新检查，仍不干净就重新挂这一条。
+6. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty`（沿用 B5 取的值；不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`def_hash=$(bash $SK/accept_checks.sh --def T-0NN)`（冻结验收标准等定义，防止派发后被改窄；退出码非 0 = backlog 里找不到这行，不派发：状态改回 `待开始`，挂待决策「T-0NN 的任务行解析不出，请检查表格格式」，转 B4 挑下一个）、`nonce=$(openssl rand -hex 4)`、`green=$(bash $SK/verify_tests.sh --green)`（此刻代码上已验证全绿的测试命令，多半是上个任务验收时跑的；没有就是空）；`rm -f .claude/auto/evidence/T-0NN.*`（上一轮的证据作废）。
+7. **派发 worker**：Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。prompt 只给：
    ```
    读取并严格遵循 ${CLAUDE_PLUGIN_ROOT}/skills/auto/SKILL.md，交付任务 T-0NN。
    项目根：<绝对路径>
