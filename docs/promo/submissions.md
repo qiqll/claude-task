@@ -12,7 +12,9 @@
 
 字段来源：https://claude.com/docs/plugins/submit （提交步骤）、https://claude.com/docs/plugins/pre-submission-checklist 。字段核实：已核实（官方文档，2026-12-07）。
 
-**提交前必须先处理（否则 Validate 会 Blocks）：** `plugins/task/` 目录里没有 README。官方要求插件目录内有 ≥40 词的 README（代码块里的词不算），缺了报 **README missing**。LICENSE 已由 `plugin.json` 的 `license: MIT` 满足。另外两条可能被转人工审（Policy hold，不是拒绝）：插件名 `task` 是通用词；`skills/loop/notify.sh` 会调用 `osascript` / `notify-send` 发本地通知，README 里要写明插件会运行什么。
+**提交前必须先处理（否则 Validate 会 Blocks）：** `plugins/task/` 目录里没有 README。官方要求插件目录内有 ≥40 词的 README（代码块里的词不算），缺了报 **README missing**。LICENSE 已满足：checklist 原文「Add a `LICENSE` file to the plugin folder, or set `license` in `plugin.json`」，`plugin.json` 已有 `license: MIT`。另外两条可能被转人工审（Policy hold，不是拒绝）：插件名 `task` 是通用词；`skills/loop/notify.sh` 默认调用本机 `osascript` / `notify-send` 发通知，用户设了 `TASK_NOTIFY_CMD` 时会把通知标题和消息交给该自定义命令（如 ntfy / webhook 脚本，可能发往外部服务），README 里要把这两种都写明。
+
+其他门槛（LAUNCH §6.1）：需付费 Claude 计划；仓库上线前须公开；每组织 24h 最多 10 次提交（草稿和撤回也算）。
 
 入口：https://claude.ai/directory/manage → **Submit new** → What would you like to submit? 选 **Plugin bundle**。
 
@@ -20,18 +22,18 @@
 |---|---|---|
 | Source | Repository | `qiqll/claude-task` |
 | Source | Plugin path | `plugins/task` |
-| Source | Branch or tag | 留空（跟随默认分支 `main`） |
+| Source | Branch or tag | 留空（文档：「Leave the field empty to follow the repository's default branch」，即 `main`） |
 | Source | → **Validate** | 有 Blocking 就修完 push 后 **Re-validate** |
 | Listing details | （只读，取自 `plugin.json` 和 README） | 要改就改仓库文件再 Validate |
-| Data handling | 是否读取或存储个人数据 | 否（建议答案：任务内容以 Markdown 写在用户自己的仓库 `.claude/` 下，插件不上传） |
-| Data handling | 是否把数据发给声明的 connector 以外的服务 | 否（插件不发网络请求；通知走本机 `osascript` / `notify-send`） |
-| Data handling | 数据保存多久 | 留在用户仓库的文件里，由用户自己删改 |
-| Data handling | 是否面向 18 岁以下用户 | 否 |
+| Data handling | whether the plugin reads or stores personal data | 否（建议：任务内容以 Markdown 写在用户自己仓库的 `.claude/` 下，插件不上传） |
+| Data handling | whether it sends data to services other than its declared connectors | 默认否；但要如实说明：插件本身不发网络请求，用户可自行配置 `TASK_NOTIFY_CMD`（默认不设），把通知标题和消息交给自定义命令发出。代码上下文经 Claude Code 本身发往 Anthropic，不是插件额外发出的 |
+| Data handling | how long it keeps data | 留在用户仓库的文件里，由用户自己删改 |
+| Data handling | whether it's intended for people under 18 | 否 |
 | Compliance | contact email | 你能收到 Anthropic 审核邮件的地址 |
-| Compliance | 四项 acknowledgements | 全选 |
-| Review and submit | How new versions reach the directory | **GitHub push webhook**（默认；需仓库 admin 权限设 webhook） |
+| Compliance | four acknowledgements | 全选（文档没列四项原文，提交时逐条读一遍） |
+| Review and submit | How new versions reach the directory | **GitHub push webhook**（文档：selected by default；设 webhook 需仓库 admin 权限）；没有 admin 权限选 **Scheduled check only** |
 
-Data handling 的答案是按 2026-12-07 的代码给的建议，提交前按实际再核对一遍。
+Data handling 的字段名是官方文档对四个问题的转述（表单原句以门户为准），答案是按 2026-12-07 的代码给的建议，提交前按实际再核对一遍。
 
 ### ↳ 上架后可见性
 
@@ -104,7 +106,7 @@ Contributing 写的是「加插件文件夹 + 改 README」，PR 只改了 READM
 | 字段 | 填写 |
 |---|---|
 | Name | `claude-task` |
-| One-line summary（约 15 词） | `Backlog loop for Claude Code: fresh worker agents deliver tasks, the dispatcher re-runs your tests before accepting.` |
+| One-line summary（约 15 词） | `Backlog loop for Claude Code: fresh worker agents deliver tasks, the dispatcher re-runs your tests, then you verify.` |
 | Longer description | 链 README：`https://github.com/qiqll/claude-task#readme` |
 | Install command | `/plugin install task --marketplace qiqll/claude-task` |
 | Repository URL / product page | `https://github.com/qiqll/claude-task` 、`https://qiqll.github.io/claude-task/` |
@@ -120,9 +122,9 @@ Contributing 写的是「加插件文件夹 + 改 README」，PR 只改了 READM
 
 字段来源：仓库 README「Contributing」「Marketplaces」。字段核实：已核实（README，2026-12-07）。价值低（8 月后未更新），有空再提。
 
-PR 到 https://github.com/ccplugins/awesome-claude-code-plugins ，在 `## Marketplaces` 一节按现有格式加一行：
+PR 到 https://github.com/ccplugins/awesome-claude-code-plugins ，在 `## Marketplaces` 一节按现有格式加一行（该节条目写的是 `/plugin marketplace add`，所以这里不用 `/plugin install`）：
 ```
-- [claude-task](https://github.com/qiqll/claude-task) - Backlog-driven task loop: a dispatcher hands each task to a fresh worker agent and re-runs the tests itself before accepting. Install via `/plugin marketplace add qiqll/claude-task`.
+- [claude-task](https://github.com/qiqll/claude-task) - Backlog-driven task loop: a dispatcher hands each task to a fresh worker agent and re-runs the tests itself before handing the task back for human verification. Install via `/plugin marketplace add qiqll/claude-task`.
 ```
 
 ### quemsah/awesome-claude-plugins
@@ -170,7 +172,7 @@ Claude Code 插件。需求用口语丢进仓库里的 Markdown 任务池，调�
 - 正文：
 ```
 链接：https://github.com/qiqll/claude-task
-介绍：一个 Claude Code 插件，把需求变成仓库里的 Markdown 工单，由后台 agent 逐个实施，调度员亲自重跑测试验收后才算交付，进度在终端面板里实时显示。开源，MIT。（作者自荐）
+介绍：一个 Claude Code 插件，把需求变成仓库里的 Markdown 工单，由后台 agent 逐个实施，调度员亲自重跑测试通过后交给你确认，进度在终端面板里实时显示。开源，MIT。（作者自荐）
 ```
 
 ### Console.dev
@@ -208,7 +210,7 @@ qiqll
 - 名称：`claude-task`
 - 一句话（tagline）：
 ```
-Turn Claude Code into a delivery team: backlog in, reviewed & test-verified commits out
+Turn Claude Code into a delivery team: backlog in, reviewed & test-verified commits out for you to verify
 ```
 - 描述：
 ```

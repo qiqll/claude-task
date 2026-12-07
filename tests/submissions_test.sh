@@ -24,7 +24,7 @@ def check(desc, cond):
 
 def section(title):
     """### 标题开头的一节（到下一个 ### / ## 为止）。"""
-    m = re.search(rf"^### {re.escape(title)}.*?(?=^##)", sub + "\n##", re.S | re.M)
+    m = re.search(rf"^### {re.escape(title)}[ \t]*$.*?(?=^##)", sub + "\n##", re.S | re.M)
     return m.group(0) if m else ""
 
 def fenced(text, after):
@@ -57,7 +57,7 @@ for n in names:
 acc = section("awesome-claude-code")
 check("awesome-claude-code 字段名与 Issue 表单一致",
       fields(acc)[1:] == ["Display Name", "Category", "Link", "Author Name", "Author Link", "Description", "Checklist"])
-CATS = {"Agent Orchestration", "Agent Orchestration > SDLC", "Agent Orchestration > Dynamic Workflows", "Multi-Purpose"}
+CATS = {"Agent Orchestration", "Agent Orchestration > SDLC"}
 cat = re.search(r"\| Category \| `([^`]+)`", acc)
 check("awesome-claude-code Category 是下拉框里的值", cat is not None and cat.group(1) in CATS)
 desc = fenced(acc, "Description：")
@@ -87,11 +87,22 @@ check("claudemarketplaces.com 预填链接带 repo 与 type",
 # 3. 口径与诚实边界
 check(f"口径版本 = plugin.json（{version}）", f"对齐 {version}" in sub)
 body = re.sub(r"^.*?(?=^## )", "", sub, count=1, flags=re.S | re.M)  # 去掉开头说明（说明里列了禁用词）
-for bad in ("并行", "parallel", "全自动", "fully automatic", "无需人工"):
-    check(f"没有越界说法：{bad}", bad not in body)
-check("没有「进 Discover」的肯定说法", all("不" in l for l in sub.splitlines() if "Discover" in l))
+for bad in ("并行", "parallel", "concurrent", "simultaneous", "全自动", "fully automatic", "unattended", "no human",
+            "无需人工", "自动上线", "杜绝", "prevents cheating", "before accepting"):
+    check(f"没有越界说法：{bad}", bad.lower() not in body.lower())
+check("没有「进 Discover」的肯定说法",
+      all(re.search(r"(不会|不要|不|not|n't)[^。.\n]{0,20}Discover", l) for l in sub.splitlines() if "Discover" in l))
+# 每段提交文字（代码块）里，超过一句话的描述都要带上「交给人确认」；composio 一节是已提交 PR 的原文记录，不改
+for blk in re.findall(r"```\n(.*?)\n```", body.replace(section("composio-community/awesome-claude-plugins"), ""), re.S):
+    if len(blk) > 150 and not blk.startswith("https://"):
+        check(f"长描述带人工确认口径：{blk[:30]}…", re.search(r"verif|待验证|确认|review", blk, re.I) is not None)
 check("DevHunt 字段标未核实", "未核实" in section("DevHunt"))
-check("每个使用表单的渠道写了字段来源", sub.count("字段来源：") >= 9)
+for h in ("Anthropic 官方插件目录", "claudemarketplaces.com", "awesome-claude-code", "composio-community/awesome-claude-plugins",
+          "claudemarketplace.net", "ccplugins/awesome-claude-code-plugins", "HelloGitHub", "阮一峰周刊", "Console.dev", "DevHunt"):
+    check(f"写了字段来源：{h}", "字段来源：" in section(h))
+check("Anthropic 一节写明 TASK_NOTIFY_CMD", "TASK_NOTIFY_CMD" in anth)
+old = set(re.findall(r"\b0\.3\.\d+\b", sub)) - {version}
+check(f"没有旧版本号（{sorted(old)}）", not old)
 
 # 4. 迁移
 check("posts.md 不再有提交表单文字", "Category: Plugins" not in posts and "项目描述：" not in posts)
