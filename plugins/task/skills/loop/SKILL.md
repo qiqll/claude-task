@@ -115,7 +115,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `ONLY_TESTS yes` / `no` | 供 VERIFY §2(a)「只动测试」判定 |
 | 退出码 2 | current 字段坏了：不判结论，挂待决策「验收脚本失败：<原样错误>」，转 E |
 
-2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900 .claude/auto/evidence/T-0NN.test`（第 4 个参数存验收证据），只看最后 15 行；Bash 工具 timeout 设 600000（上限）。测试套件本身要跑好几分钟的（新失败时还会重跑交付与基线，脚本在 `TASK_VERIFY_BUDGET` 秒内收手），用 `run_in_background` 跑、等完成通知再读输出尾部；被工具超时杀掉的同样改后台重跑一次，不要当成测试失败。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → current 的 `reject_n` 加 1：加完是 1 → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程（写 `phase=review_pending` 与 `report_seen`），SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`；加完 ≥ 2 → FAILED；`FAIL_*` → FAILED。
+2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900 .claude/auto/evidence/T-0NN.test`（第 4 个参数存验收证据），只看最后 16 行（倒数第二行是脚本自己的 `TIME:` 耗时行，不是测试输出）；Bash 工具 timeout 设 600000（上限）。测试套件本身要跑好几分钟的（新失败时还会重跑交付与基线，脚本在 `TASK_VERIFY_BUDGET` 秒内收手），用 `run_in_background` 跑、等完成通知再读输出尾部；被工具超时杀掉的同样改后台重跑一次，不要当成测试失败。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → current 的 `reject_n` 加 1：加完是 1 → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程（写 `phase=review_pending` 与 `report_seen`），SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`；加完 ≥ 2 → FAILED；`FAIL_*` → FAILED。
    - `FLAKY <n>`：新失败重跑后都是抖动（交付侧时红时绿，或开工版本上也红过）。不算失败、不计 noprog，其余检查照常；但交付运行是红的：不判自动验收，结论 `待验证`，备注加 `⚠ flaky 测试：<FLAKY 用例>`（不默认通过，要人确认）。`FAIL_NEW` 下面也列了 `FLAKY:` 的，只按稳定的 `NEW:` 定失败，备注顺带记一句「flaky 用例（未计失败）：…」（不带 `⚠`，免得重做后一直挂着不默认通过）。
    - `UNVERIFIABLE`（`TEST_CMD` 的 `cd` 越出了工作区，有失败却没法在开工版本上比对）：不算失败、不计 noprog，结论 `待决策`「T-0NN 测试有失败，cd 越出工作区无法比对基线：<失败摘要>，是既有失败吗？」，commit 保留。交付运行通过时脚本直接给 `PASS`，不会走到这里。
 
@@ -128,7 +128,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 **C3. 衍生任务**（报告 `DERIVED` 不是 `—` 时）：按 OUTCOMES §3 录入。
 
 **C4. 落盘**（顺序不可换）：
-1. 写 `phase=accepted`，并把结论（最终状态 + 备注要点）写进 current 的 `verdict=` 行。结论是 `待验证` / `已完成`（DONE 过了验收）→ `bash $SK/accept_checks.sh --evidence .claude/auto/current`（合成 `.claude/auto/evidence/T-0NN.md`、`run.log` 记 `EVIDENCE` 行，带 `testsec=` 测试耗时，面板据此算测试占比；重跑无副作用）；其他结论 `rm -f .claude/auto/evidence/T-0NN.*`。
+1. 写 `phase=accepted`，并把结论（最终状态 + 备注要点）写进 current 的 `verdict=` 行。结论是 `待验证` / `已完成`（DONE 过了验收）→ `bash $SK/accept_checks.sh --evidence .claude/auto/current`（合成 `.claude/auto/evidence/T-0NN.md`、`run.log` 记 `EVIDENCE` 行，带 `testsec=` 测试耗时，面板据此算测试占比；重跑无副作用）；其他结论 `bash $SK/accept_checks.sh --testtime .claude/auto/current`（测试跑过的往 `run.log` 记 `TESTTIME` 行，失败 / 超时的测试耗时也计入测试占比；然后删掉该任务的证据文件；重跑无副作用）。
 2. 改 backlog（结论 + 衍生）、`dev-plan.md` 清空「进行中任务」并刷新「当前批次」；「最后更新」只写日期 + 本任务一句话（历史在 `run.log` / `dev-progress.md`）。结论 `已完成`（自动验收）→ 同时按 VERIFY §4 归档（删 backlog 行、写 dev-progress）。commit `docs(task): T-0NN 自动交付<结果>`（只 add backlog / dev-plan，归档时加 dev-progress）。
 3. 更新 session：DONE→待验证 或 DONE→已完成 时 `done+1, noprog=0`；无进展类 `noprog+1`；其他不变。删 current。`run.log` 追加 `<时间> | T-0NN | <RESULT>→<最终状态> | commits <n> | <耗时> | 衍生 <n> | <一句话>`（自动验收写 `DONE→已完成（自动验收）`）。
 4. 给需求方 3–6 行简报：结果、改了什么、请怎么验证（来自 `BRIEF` / `VERIFY`）；自动验收的写明「已免验关闭（规则 a|b），有问题随时 `qtask -d T-0NN 打回：…`」；进了待决策的把问题和选项直接贴出来。

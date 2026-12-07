@@ -9,6 +9,8 @@
 #   accept_checks.sh --evidence <current 文件>：把 verify_tests.sh 写的 .claude/auto/evidence/T-0NN.test 与 current 的
 #     开工提交、定义指纹合成 .claude/auto/evidence/T-0NN.md（归档时抄进 dev-progress），run.log 追加 EVIDENCE 行
 #     （带 testsec=<verify_tests.sh 的总耗时秒数>，面板据此算测试占任务的时间；旧版 .test 没有 TIME 行就不写）
+#   accept_checks.sh --testtime <current 文件>：结论不是 待验证 / 已完成 时用：.test 里有 TIME 行就往 run.log 追加
+#     TESTTIME testsec=N（失败、超时的验收往往最耗测试时间，不记会让测试占比偏低），然后删掉该任务的证据文件
 #   输出（每项一行，顺序固定；列表项另起缩进行）：
 #     ATTRIB OK <n> | ATTRIB EMPTY | ATTRIB FOREIGN <n>      区间提交都在 COMMITS 里且 message 含任务 ID；FOREIGN 后列出不认识的提交
 #     SCOPE OK | SCOPE VIOLATION                              diff 碰了开工脏文件或 backlog / dev-plan / dev-progress
@@ -68,21 +70,32 @@ if [[ "${1:-}" == "--def" ]]; then
   printf '%s\n' "$d" | sha; exit 0
 fi
 
+# verify_tests.sh 自己写的 TIME 行（格式严格匹配，被测项目输出里碰巧以 TIME: 开头的行不算）
+time_sec() { sed -n 's/^TIME: total=\([0-9][0-9]*\)s run=[0-9][0-9]*s base=[0-9][0-9]*s rerun=[0-9][0-9]*s$/\1/p' "$1" | tail -n 1; }
+time_re='^TIME: total=[0-9]+s run=[0-9]+s base=[0-9]+s rerun=[0-9]+s$'
 evidence=0; [[ "${1:-}" == "--evidence" ]] && { evidence=1; shift; }
+testtime=0; [[ "${1:-}" == "--testtime" ]] && { testtime=1; shift; }
 cur="${1:-}"; commits="${2:-}"
 [[ -n "$cur" && -f "$cur" ]] || { echo "用法: $0 <current 文件> '<COMMITS>'" >&2; exit 2; }
 field() { sed -n "s/^$1=//p" "$cur" | head -n 1; }
 task="$(field task)"; start="$(field start_sha)"; dirty="$(field dirty)"; def_hash="$(field def_hash)"
 [[ -n "$task" ]] || { echo "current 缺少 task" >&2; exit 2; }
+if (( testtime )); then
+  ev=".claude/auto/evidence/$task"
+  tsec=""; [[ -f "$ev.test" ]] && tsec="$(time_sec "$ev.test")"
+  [[ -n "$tsec" ]] && printf '%s | %s | TESTTIME | testsec=%s\n' "$(date '+%F %T')" "$task" "$tsec" >>.claude/auto/run.log
+  rm -f "$ev".*
+  echo "TESTTIME ${tsec:-NONE}"; exit 0
+fi
 if (( evidence )); then
   ev=".claude/auto/evidence/$task"
   # 可重跑：.test 在就（重新）合成 md；run.log 的 EVIDENCE 行同一开工提交只记一次；最后才删 .test
   if [[ -f "$ev.test" ]]; then
     verdict="$(sed -n 's/^VERDICT: //p' "$ev.test" | tail -n 1)"
-    tsec="$(sed -n 's/^TIME: total=\([0-9][0-9]*\)s.*/\1/p' "$ev.test" | tail -n 1)"
+    tsec="$(time_sec "$ev.test")"
     # 输出尾部按 4 空格缩进成代码块：里面的 ``` 或 ### T-xxx 不会切断 dev-progress 的记录
     { echo "开工提交 \`${start:0:7}\` · 定义指纹 \`${def_hash:-—}\` · 测试 ${verdict:-—}${tsec:+（耗时 ${tsec}s）}"; echo
-      grep -vE '^(VERDICT|TIME): ' "$ev.test" | sed 's/^/    /'; } >"$ev.md"
+      grep -v '^VERDICT: ' "$ev.test" | grep -vE "$time_re" | sed 's/^/    /'; } >"$ev.md"
     grep -qF "| $task | EVIDENCE | start=${start:0:7} " .claude/auto/run.log 2>/dev/null ||
       printf '%s | %s | EVIDENCE | start=%s def=%s test=%s%s\n' "$(date '+%F %T')" "$task" "${start:0:7}" "${def_hash:-—}" "${verdict%% *}" "${tsec:+ testsec=$tsec}" >>.claude/auto/run.log
     rm -f "$ev.test"

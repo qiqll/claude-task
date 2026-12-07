@@ -166,8 +166,10 @@ describe('snapshot', () => {
 2026-11-15 13:00:00 | T-004 | DISPATCH | nonce=d
 2026-11-15 13:40:00 | T-004 | FAILED→待开始 | commits 1 | 40m
 `
-    // (2m + 4m) / (10m + 30m); T-003 (old EVIDENCE without testsec) and the FAILED T-004 count on neither side.
+    // (2m + 4m) / (10m + 30m); T-003 (old EVIDENCE without testsec) and T-004 (no test time) count on neither side.
     expect(share(log)).toBe(6 / 40)
+    // A failed acceptance logs TESTTIME instead: (2m + 4m + 20m) / (10m + 30m + 40m).
+    expect(share(log.replace('2026-11-15 13:40:00 | T-004 | FAILED', '2026-11-15 13:39:00 | T-004 | TESTTIME | testsec=1200\n2026-11-15 13:40:00 | T-004 | FAILED'))).toBe(26 / 80)
     // An EVIDENCE line left from an earlier run does not carry over to the redispatch.
     const redo = `2026-11-15 10:00:00 | T-001 | DISPATCH | nonce=a
 2026-11-15 10:05:00 | T-001 | EVIDENCE | start=abc1234 def=— test=PASS testsec=60
