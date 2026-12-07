@@ -65,6 +65,8 @@ export type Metrics = {
   /** Tasks closed with nobody looking: `DONE→已完成（自动验收）` ends plus `TIMEOUT_PASS` lines. Left out of first pass. */
   autoClosed: number
   medianCycleMs: number | null
+  /** Acceptance test time over task time: `testsec=` on EVIDENCE lines over those runs' DISPATCH → end; null with none. */
+  testShare: number | null
   /** Runs ended in 待决策 / 阻塞 plus rejections (`REJECTED` lines); null with nothing in run.log to count. */
   interventions: number | null
   /** Median 待决策 → answer (next `DECIDED`, else next `DISPATCH` incl. queueing) over answered decisions. */

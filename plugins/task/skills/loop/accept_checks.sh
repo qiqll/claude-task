@@ -8,6 +8,7 @@
 #     输出指纹（记进 current 的 def_hash=）；backlog 里找不到该任务行时退出码 2（此时 .claude/auto/def 已删，不留上一个任务的）
 #   accept_checks.sh --evidence <current 文件>：把 verify_tests.sh 写的 .claude/auto/evidence/T-0NN.test 与 current 的
 #     开工提交、定义指纹合成 .claude/auto/evidence/T-0NN.md（归档时抄进 dev-progress），run.log 追加 EVIDENCE 行
+#     （带 testsec=<verify_tests.sh 的总耗时秒数>，面板据此算测试占任务的时间；旧版 .test 没有 TIME 行就不写）
 #   输出（每项一行，顺序固定；列表项另起缩进行）：
 #     ATTRIB OK <n> | ATTRIB EMPTY | ATTRIB FOREIGN <n>      区间提交都在 COMMITS 里且 message 含任务 ID；FOREIGN 后列出不认识的提交
 #     SCOPE OK | SCOPE VIOLATION                              diff 碰了开工脏文件或 backlog / dev-plan / dev-progress
@@ -78,11 +79,12 @@ if (( evidence )); then
   # 可重跑：.test 在就（重新）合成 md；run.log 的 EVIDENCE 行同一开工提交只记一次；最后才删 .test
   if [[ -f "$ev.test" ]]; then
     verdict="$(sed -n 's/^VERDICT: //p' "$ev.test" | tail -n 1)"
+    tsec="$(sed -n 's/^TIME: total=\([0-9][0-9]*\)s.*/\1/p' "$ev.test" | tail -n 1)"
     # 输出尾部按 4 空格缩进成代码块：里面的 ``` 或 ### T-xxx 不会切断 dev-progress 的记录
-    { echo "开工提交 \`${start:0:7}\` · 定义指纹 \`${def_hash:-—}\` · 测试 ${verdict:-—}"; echo
-      grep -v '^VERDICT: ' "$ev.test" | sed 's/^/    /'; } >"$ev.md"
+    { echo "开工提交 \`${start:0:7}\` · 定义指纹 \`${def_hash:-—}\` · 测试 ${verdict:-—}${tsec:+（耗时 ${tsec}s）}"; echo
+      grep -vE '^(VERDICT|TIME): ' "$ev.test" | sed 's/^/    /'; } >"$ev.md"
     grep -qF "| $task | EVIDENCE | start=${start:0:7} " .claude/auto/run.log 2>/dev/null ||
-      printf '%s | %s | EVIDENCE | start=%s def=%s test=%s\n' "$(date '+%F %T')" "$task" "${start:0:7}" "${def_hash:-—}" "${verdict%% *}" >>.claude/auto/run.log
+      printf '%s | %s | EVIDENCE | start=%s def=%s test=%s%s\n' "$(date '+%F %T')" "$task" "${start:0:7}" "${def_hash:-—}" "${verdict%% *}" "${tsec:+ testsec=$tsec}" >>.claude/auto/run.log
     rm -f "$ev.test"
   fi
   if [[ -f "$ev.md" ]]; then echo "$ev.md"; else echo "NONE"; fi   # 都不在：已归档过或没存证据，照常往下走

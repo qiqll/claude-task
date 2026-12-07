@@ -415,11 +415,28 @@ export function metricsOf(tasks: Task[], archive: Archive, events: LogEvent[], n
 
   const cycles: number[] = []
   const dispatched = new Map<string, number>()
+  // Test share: the acceptance run's seconds (`testsec=` on the run's EVIDENCE line, written before the run's
+  // end) over the cycles of the runs that have one. Runs without it (FAILED, older logs) count on neither side.
+  const testSec = new Map<string, number>()
+  let testMs = 0
+  let testedCycleMs = 0
   for (const e of events) {
-    if (e.event === 'DISPATCH') dispatched.set(e.subject, e.at)
-    else if (runOutcome(e) && dispatched.has(e.subject)) {
-      cycles.push(e.at - dispatched.get(e.subject)!)
+    if (e.event === 'DISPATCH') {
+      dispatched.set(e.subject, e.at)
+      testSec.delete(e.subject)
+    } else if (e.event === 'EVIDENCE' && dispatched.has(e.subject)) {
+      const sec = /(?:^| )testsec=(\d+)(?: |$)/.exec(e.detail)
+      if (sec) testSec.set(e.subject, Number(sec[1]))
+    } else if (runOutcome(e) && dispatched.has(e.subject)) {
+      const cycle = e.at - dispatched.get(e.subject)!
+      cycles.push(cycle)
       dispatched.delete(e.subject)
+      const sec = testSec.get(e.subject)
+      if (sec !== undefined && cycle > 0) {
+        testMs += Math.min(sec * 1000, cycle)
+        testedCycleMs += cycle
+      }
+      testSec.delete(e.subject)
     }
   }
 
@@ -435,6 +452,7 @@ export function metricsOf(tasks: Task[], archive: Archive, events: LogEvent[], n
     archived7d: archive.dates.filter(d => d >= weekAgo).length,
     autoClosed,
     medianCycleMs: median(cycles),
+    testShare: testedCycleMs ? testMs / testedCycleMs : null,
     ...humanMetricsOf(tasks, events),
   }
 }

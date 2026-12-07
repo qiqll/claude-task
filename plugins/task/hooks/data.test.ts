@@ -150,6 +150,35 @@ describe('snapshot', () => {
     ).toBe(10 * 60 * 1000)
   })
 
+  test('test share: EVIDENCE testsec over the cycles of runs that have one', () => {
+    const share = (log: string) => buildSnapshot('/proj', { backlog: BACKLOG, runLog: log, hasStopFile: false, inbox: 0 }, NOW).metrics.testShare
+    // The fixture log predates testsec: nothing to count.
+    expect(share(RUN_LOG)).toBeNull()
+    const log = `2026-11-15 10:00:00 | T-001 | DISPATCH | nonce=a
+2026-11-15 10:09:00 | T-001 | EVIDENCE | start=abc1234 def=— test=PASS testsec=120
+2026-11-15 10:10:00 | T-001 | DONE→待验证 | commits 1 | 10m
+2026-11-15 11:00:00 | T-002 | DISPATCH | nonce=b
+2026-11-15 11:29:00 | T-002 | EVIDENCE | start=def5678 def=— test=PASS_PREEXISTING testsec=240
+2026-11-15 11:30:00 | T-002 | DONE→已完成（自动验收） | commits 1 | 30m
+2026-11-15 12:00:00 | T-003 | DISPATCH | nonce=c
+2026-11-15 12:20:00 | T-003 | EVIDENCE | start=0123456 def=— test=PASS
+2026-11-15 12:20:30 | T-003 | DONE→待验证 | commits 1 | 20m
+2026-11-15 13:00:00 | T-004 | DISPATCH | nonce=d
+2026-11-15 13:40:00 | T-004 | FAILED→待开始 | commits 1 | 40m
+`
+    // (2m + 4m) / (10m + 30m); T-003 (old EVIDENCE without testsec) and the FAILED T-004 count on neither side.
+    expect(share(log)).toBe(6 / 40)
+    // An EVIDENCE line left from an earlier run does not carry over to the redispatch.
+    const redo = `2026-11-15 10:00:00 | T-001 | DISPATCH | nonce=a
+2026-11-15 10:05:00 | T-001 | EVIDENCE | start=abc1234 def=— test=PASS testsec=60
+2026-11-15 10:06:00 | T-001 | DISPATCH | nonce=b
+2026-11-15 10:16:00 | T-001 | DONE→待验证 | commits 1 | 10m
+`
+    expect(share(redo)).toBeNull()
+    // Test time is capped at the run's cycle.
+    expect(share('2026-11-15 10:00:00 | T-001 | DISPATCH | nonce=a\n2026-11-15 10:01:00 | T-001 | EVIDENCE | start=a def=— test=PASS testsec=600\n2026-11-15 10:02:00 | T-001 | DONE→待验证 | commits 1\n')).toBe(1)
+  })
+
   test('loop status', () => {
     const T0 = new Date(2026, 10, 15, 11, 30, 0).getTime()
     const start = parseRunLog('2026-11-15 10:00:00 | START | max=1')

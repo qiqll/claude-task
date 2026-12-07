@@ -195,6 +195,7 @@ To pin a language, set the task plugin's `language` to `zh` or `en` in `/config`
 | First pass | share of tasks delivered in run.log that were never rejected (per task): no `REJECTED` line (a rejection still counts after the redispatch); for an older log without them, no `打回` redelivery and not in 打回 now |
 | 7d delivered | `DONE→` events in run.log over the last 7 days |
 | Median cycle | median time from `DISPATCH` to the result event in run.log |
+| Test share | time the dispatcher's acceptance test run took (`testsec=` on the run's `EVIDENCE` line: delivery run, baseline and reruns) / those runs' `DISPATCH` → result time. Only runs that passed acceptance have it. A high share in your project says the test suite is worth speeding up |
 | Escalations | runs in run.log that ended in 待决策 / 阻塞, plus rejections (`REJECTED` lines; for a task with none, from an older log, its `打回` redeliveries plus one while it is in 打回 after a delivery). Only worker runs and answers merged by the loop count |
 | Answer wait | median time from a run ending in 待决策 to its answer (the task's next `DECIDED` line, or with none its next `DISPATCH`, queueing included); unanswered ones are not counted |
 | Rollbacks | `ROLLBACK` lines (FAILED runs actually reset to their start, kept as `refs/auto-failed/*`; one left in place does not count) / all ended runs |

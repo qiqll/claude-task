@@ -2,6 +2,10 @@
 
 All notable changes to the `task` plugin. Versions follow [semver](https://semver.org/); the version in `plugins/task/.claude-plugin/plugin.json` is what Claude Code uses to detect updates.
 
+## Unreleased
+
+- Test time: `verify_tests.sh` prints `TIME: total=…s run=…s base=…s rerun=…s` (whole script, delivery run, baseline, flaky reruns) just before the verdict and keeps it in the evidence file. `accept_checks.sh --evidence` adds `testsec=<total>` to the `EVIDENCE` line and the time to the evidence header. The pane and `/task:status` show **Test share**: acceptance test time over task time, for runs that have it. It tells you whether a project's test suite is what slows the loop down.
+
 ## 0.3.15 — 2026-12-07
 
 Acceptance follow-ups from dsh-task-suite 1.2.3–1.2.5:

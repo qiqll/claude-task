@@ -433,9 +433,9 @@ test('the pane frames the current task and shows metrics as tiles only where lab
     // The current task sits in an accent-framed card at any width.
     expect(boxes.some(b => b.props.borderStyle === 'round' && b.props.borderColor === 'claude')).toBe(true)
     const tiles = boxes.filter(b => b.props.borderStyle === 'round' && b.props.borderColor === 'subtle')
-    expect(tiles).toHaveLength(tiled ? 12 : 0)
+    expect(tiles).toHaveLength(tiled ? 13 : 0)
     // Every label is drawn whole either way.
-    for (const label of ['完成率', '一次通过', '中位周期', '已归档', '人工介入', '决策等待', '回滚率', '免验关闭']) expect(await ui.find({ type: 'Text', text: label })).toBeDefined()
+    for (const label of ['完成率', '一次通过', '中位周期', '已归档', '人工介入', '决策等待', '回滚率', '免验关闭', '测试占比']) expect(await ui.find({ type: 'Text', text: label })).toBeDefined()
     // The running task's status is a filled tag with dark text; a status with no colour is a plain tag.
     const tags = await ui.findAll({ type: 'Text', text: /进行中/ })
     expect(tags.some(t => t.props.backgroundColor === 'claude' && t.props.color === 'black')).toBe(true)

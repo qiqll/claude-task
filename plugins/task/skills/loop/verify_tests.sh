@@ -17,7 +17,8 @@
 #   基线侧某次重跑同一用例（签名模式：同一签名）也红 → 该用例算抖动。稳定的仍是 FAIL_NEW，抖动的列为 FLAKY:。
 #   重跑有总预算 TASK_VERIFY_BUDGET 秒（默认 540，留在 Bash 工具 10 分钟上限内）：下一轮估计会超就不再重跑，没证据的按稳定算。
 #   重跑超时 → FAIL_TIMEOUT，重跑红了却解析不出用例 → FAIL_UNPARSED；首次基线已超时就不重跑。
-#   [evidence_file]：把交付运行输出最后 15 行与 VERDICT 行写进该文件（验收证据，见 /task:loop C4）。
+#   [evidence_file]：把交付运行输出最后 15 行、TIME 行与 VERDICT 行写进该文件（验收证据，见 /task:loop C4）。
+#   跑过测试的结论前一行是 TIME: total=<s>s run=<s>s base=<s>s rerun=<s>s（本脚本总耗时、交付运行、基线、重跑），供统计测试占任务的时间。
 # 兼容 macOS（无 timeout 命令，用 perl alarm）。
 set -uo pipefail
 
@@ -100,15 +101,19 @@ failed_ids() {  # pytest / vitest / jest / go test / node --test 的失败用例
 # 解析不出用例名（如 node 检查脚本）：以「最后一条 Error/AssertionError 行」作为失败签名，与基线比对
 sig_of() { printf 'SIG: %s' "$(grep -E '(Error|assert)' "$1" | grep -vE '^[[:space:]]+at ' | tail -1 | sed -E 's#(/[^ :]*/)?(frontend|backend|src|tests?)/#\2/#g')"; }
 tail15=""
-verdict() {  # $1=退出码 $2=VERDICT 行正文；有证据文件就把交付输出尾部与结论写进去
-  echo "VERDICT: $2"
-  [[ -n "$evid" ]] && { mkdir -p "$(dirname "$evid")" && printf '%s\nVERDICT: %s\n' "$tail15" "$2" >"$evid"; }
+t_begin=$SECONDS; t_del=0; t_base=0; t_re=0; re_from=""
+verdict() {  # $1=退出码 $2=VERDICT 行正文；有证据文件就把交付输出尾部、耗时与结论写进去
+  local re=$t_re tl
+  [[ -n "$re_from" ]] && re=$((SECONDS - re_from))   # 重跑中途就下结论（超时 / 解析不出）
+  tl="TIME: total=$((SECONDS - t_begin))s run=${t_del}s base=${t_base}s rerun=${re}s"
+  echo "$tl"; echo "VERDICT: $2"
+  [[ -n "$evid" ]] && { mkdir -p "$(dirname "$evid")" && printf '%s\n%s\nVERDICT: %s\n' "$tail15" "$tl" "$2" >"$evid"; }
   exit "$1"
 }
 tmpd=$(mktemp -d); wt=""
 cleanup() { [[ -n "$wt" ]] && git worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$tmpd"; }
 trap cleanup EXIT; trap 'exit 130' INT TERM   # 被 Bash 工具杀掉也不留基线 worktree / 临时文件
-out="$tmpd/out"; t0=$SECONDS; run "$root" "$out"; rc=$?; t_run=$((SECONDS - t0))
+out="$tmpd/out"; t0=$SECONDS; run "$root" "$out"; rc=$?; t_del=$((SECONDS - t0)); t_run=$t_del
 tail15="$(tail -n 15 "$out")"; printf '%s\n' "$tail15"
 [[ $rc -eq 0 ]] && verdict 0 "PASS"
 [[ $rc -eq 142 ]] && verdict 1 "FAIL_TIMEOUT（${tmo}s）"
@@ -131,7 +136,7 @@ fails_of() {  # $1=输出文件 $2=退出码 → 失败集合（与 $now 同口�
   [[ -n "$ids" ]] || return 1
   printf '%s\n' "$ids"
 }
-bout="$tmpd/bout"; t0=$SECONDS; run "$wt" "$bout" "$bbody"; brc=$?; t_run=$((t_run + SECONDS - t0))
+bout="$tmpd/bout"; t0=$SECONDS; run "$wt" "$bout" "$bbody"; brc=$?; t_base=$((SECONDS - t0)); t_run=$((t_del + t_base))
 base_fail="$(fails_of "$bout" 1)"
 new=$(comm -23 <(printf '%s\n' "$now") <(printf '%s\n' "$base_fail") | grep -v '^$' || true)
 
@@ -145,7 +150,7 @@ full_run=1
 [[ $mode == sig ]] && full_run=0
 for tok in $body; do case "$tok" in -x|--exitfirst|--maxfail*|--bail*|-[a-zA-Z]*x*) [[ "$tok" == --* || "$tok" == -x || "$tok" =~ ^-[a-wyzA-Z]*x ]] && full_run=0 ;; esac; done
 if [[ -n "$new" && $probe -gt 0 && $brc -ne 142 ]]; then
-  seen=""
+  seen=""; re_from=$SECONDS
   export RERUN=1
   for ((i = 1; i <= probe; i++)); do
     (( SECONDS + t_run > budget )) && { echo "  （重跑预算 ${budget}s 不够第 $i 轮，余下按稳定失败算）"; break; }
@@ -162,6 +167,7 @@ if [[ -n "$new" && $probe -gt 0 && $brc -ne 142 ]]; then
     seen="$seen$(comm -12 <(printf '%s\n' "$new") <(printf '%s\n' "$f" | sort -u) | grep -v '^$')"$'\n'
   done
   unset RERUN
+  t_re=$((SECONDS - re_from)); re_from=""
   flaky="$(printf '%s' "$seen" | grep -v '^$' | sort -u)"
   new="$(comm -23 <(printf '%s\n' "$new") <(printf '%s\n' "$flaky") | grep -v '^$' || true)"
 fi
