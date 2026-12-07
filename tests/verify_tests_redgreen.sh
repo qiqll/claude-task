@@ -3,6 +3,7 @@
 #   在临时仓库里用一个 pytest 风格的假运行器（FAILED 文件::用例）和一个 node --test 风格的（✖ 裸用例名）跑：
 #   测试天然会过 → FAIL_NOT_RED；新测试先红后绿 → 通过并列出 REDGREEN 用例；裸用例名又改了两个测试文件 → RED_GREEN_AMBIGUOUS；
 #   另有没改测试、失败都是开工提交上本来就有的、导入阶段就失败、cd 越出工作区、不带 --red-green 时行为不变、基线 worktree 清干净，
+#   用例内 import 失败算先红、setup 出错不算、cd 子目录加绝对路径输出、复核重跑，
 #   以及 accept_checks.sh 按冻结的任务定义输出 REDGREEN yes|no。
 #   用法：bash tests/verify_tests_redgreen.sh（在仓库任意位置运行，需要 git、python3、perl）
 set -uo pipefail
@@ -23,26 +24,36 @@ check_not() {
   if grep -qE -- "$2" "$tmp/log"; then echo "FAIL $1：输出里不该有 /$2/"; fails=$((fails + 1)); else echo "ok   $1"; fi
 }
 
-# 假运行器：bash run.sh <目录|文件>…，逐个跑测试文件里的 t_* 函数（先 source src/calc.sh）。
-#   测试文件里写了「# requires: <路径>」而该路径不存在 → 模拟 pytest 的收集错误。
+# 假运行器：bash run.sh <目录|文件>…，逐个跑测试文件里的 t_* 函数（先 source src/calc.sh），失败时像 pytest 一样把用例输出加「E   」前缀打出来。
+#   「# requires: <路径>」而该路径不存在 → 模拟 pytest 的收集错误（ERROR collecting … / ImportError while importing test module，整轮中断）；
+#   「# setup: <命令>」不成立 → 模拟 fixture 出错（ERROR 文件::用例）。REPORT 换成三种失败行：pytest / 裸用例名（node --test）/ 绝对路径
 runner='#!/usr/bin/env bash
 fail=0
 for arg in "$@"; do
   if [[ -d "$arg" ]]; then files=$(ls "$arg"/test_*.sh); else files="$arg"; fi
   for f in $files; do
     req=$(sed -n "s/^# requires: //p" "$f")
-    if [[ -n "$req" && ! -e "$req" ]]; then echo "ERROR collecting $f"; echo "E   ImportError: cannot load $req"; fail=1; continue; fi
+    if [[ -n "$req" && ! -e "$req" ]]; then
+      echo "______ ERROR collecting $f ______"; echo "ImportError while importing test module $PWD/$f."; echo "E   ModuleNotFoundError: $req"
+      echo "ERROR $f"; echo "!!!!!! Interrupted: 1 error during collection !!!!!!"; exit 2
+    fi
+    setup=$(sed -n "s/^# setup: //p" "$f")
     for t in $(grep -oE "^t_[a-z_]+" "$f"); do
-      if ( source src/calc.sh; source "$f"; "$t" ); then echo "PASSED $f::$t"; else REPORT; fail=1; fi
+      if [[ -n "$setup" ]] && ! eval "$setup"; then echo "ERROR $f::$t - setup failed"; fail=1; continue; fi
+      if o=$( source src/calc.sh; source "$f"; "$t" 2>&1 ); then echo "PASSED $f::$t"; else printf "%s\n" "$o" | sed "s/^/E   /"; REPORT; fail=1; fi
     done
   done
 done
 exit $fail'
-mkrepo() {  # $1=仓库目录 $2=pytest|bare：开工提交有个错的 add（实为减法）和对的 mul，tests/ 里一个会过的旧用例
-  mkdir -p "$1/tests" "$1/src"; cd "$1" || exit 1
+mkrepo() {  # $1=仓库目录 $2=pytest|bare|abs [$3=子目录]：开工提交有个错的 add（实为减法）和对的 mul，tests/ 里一个会过的旧用例
+  mkdir -p "$1/${3:-.}/tests" "$1/${3:-.}/src"; cd "$1" || exit 1
   git init -q --template= && git config user.email t@t && git config user.name t && git config commit.gpgsign false && git config core.hooksPath /dev/null
-  if [[ "$2" == bare ]]; then printf '%s\n' "${runner//REPORT/echo \"✖ \$t (0.1ms)\"}" >run.sh
-  else printf '%s\n' "${runner//REPORT/echo \"FAILED \$f::\$t\"}" >run.sh; fi
+  cd "$1/${3:-.}" || exit 1
+  case "$2" in
+    bare) printf '%s\n' "${runner//REPORT/echo \"✖ \$t (0.1ms)\"}" >run.sh ;;
+    abs) printf '%s\n' "${runner//REPORT/echo \"FAILED \$PWD/\$f::\$t\"}" >run.sh ;;
+    *) printf '%s\n' "${runner//REPORT/echo \"FAILED \$f::\$t\"}" >run.sh ;;
+  esac
   printf 'add() { echo $(( $1 - $2 )); }\nmul() { echo $(( $1 * $2 )); }\n' >src/calc.sh
   printf 't_old() { [[ "$(mul 2 2)" == 4 ]]; }\n' >tests/test_old.sh
   git add -A && git commit -qm base && start=$(git rev-parse HEAD)
@@ -106,7 +117,35 @@ check_not "既有失败不进 REDGREEN" 'REDGREEN: .*t_broken'
 mkrepo "$tmp/collect" pytest; fix_add
 printf '# requires: src/new.sh\nt_add() { [[ "$(add 2 3)" == 5 ]]; }\n' >tests/test_add.sh; : >src/new.sh; commit collect
 vtr 'bash run.sh tests'
-check "开工提交上导入 / 收集就失败 → FAIL_UNPARSED" '^VERDICT: FAIL_UNPARSED 先红后绿：基线在导入 / 收集阶段就失败'
+check "开工提交上收集就失败 → FAIL_UNPARSED" '^VERDICT: FAIL_UNPARSED 先红后绿：基线在收集阶段就失败'
+
+# 7b. 新函数的 import 写在用例里：开工提交上用例内报 ImportError（E   ImportError…），这是用例红了，不是收集错误 → 通过
+mkrepo "$tmp/incase" pytest
+printf 'add() { echo $(( $1 + $2 )); }\nmul() { echo $(( $1 * $2 )); }\nnewf() { echo 1; }\n' >src/calc.sh
+printf 't_newf() { type newf >/dev/null 2>&1 || { echo "ImportError: cannot import name newf"; return 1; }; [[ "$(newf)" == 1 ]]; }\n' >tests/test_newf.sh; commit incase
+vtr 'bash run.sh tests'
+check "用例内 import 失败算先红 → PASS" '^VERDICT: PASS$'
+check "用例内 import 失败的用例列为 REDGREEN" '^  REDGREEN: tests/test_newf.sh::t_newf$'
+
+# 7c. 新测试的 fixture 依赖本次新增的数据文件：开工提交上 setup 出错（ERROR 文件::用例），用例没跑到断言 → 不算先红，转待决策
+mkrepo "$tmp/setup" pytest; fix_add; : >src/fixture.dat
+printf '# setup: [[ -e src/fixture.dat ]]\nt_add() { [[ "$(add 2 3)" == 5 ]]; }\n' >tests/test_add.sh; commit setup
+vtr 'bash run.sh tests'
+check "只有 setup 出错 → RED_GREEN_AMBIGUOUS" '^VERDICT: RED_GREEN_AMBIGUOUS .*setup'
+check_not "setup 出错不进 REDGREEN" 'REDGREEN:'
+
+# 7d. cd 进子目录、运行器打印绝对路径：去掉 worktree 前缀后按相对 cd 目录归因
+mkrepo "$tmp/sub" abs sub; fix_add; add_test; commit sub
+vtr 'cd sub && bash run.sh tests'
+check "cd 子目录 + 绝对路径输出 → PASS" '^VERDICT: PASS$'
+check "绝对路径归一成相对 cd 目录" '^  REDGREEN: tests/test_add.sh::t_add$'
+
+# 7e. 复核：TASK_FLAKY_PROBE=1 时叠加的基线再跑一遍，两遍都红才算
+cd "$tmp/fix" || exit 1; start=$(git rev-parse HEAD~1)
+TASK_FLAKY_PROBE=1 bash "$vt" --red-green "$start" 'bash run.sh tests' >"$tmp/log" 2>&1
+check "复核一遍仍然红 → PASS" '^VERDICT: PASS$'
+check "复核后仍列出 REDGREEN" '^  REDGREEN: tests/test_add.sh::t_add$'
+check_wt "$tmp/fix"
 
 # 8. cd 越出工作区：交付运行通过也没法在开工版本上核对 → UNVERIFIABLE
 mkrepo "$tmp/outside" pytest; fix_add; add_test; commit outside

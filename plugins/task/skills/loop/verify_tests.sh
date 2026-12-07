@@ -19,7 +19,8 @@
 #     VERDICT: FAIL_NOT_RED <原因>        没改测试文件 / 叠上去仍全绿 / 失败都是开工提交上本来就有的 / 失败归属不到改过的测试
 #     VERDICT: RED_GREEN_AMBIGUOUS <原因> 基线红了，但机器没法把失败归到改过的测试（只有裸用例名而改了多个测试文件、
 #                                         只有文件级失败、路径只在文件名上一致、解析不出用例名）；转待决策，同一任务只给一次
-#     导入 / 收集阶段就失败（测试没跑起来）或命令本身跑不起来 → FAIL_UNPARSED；超时 → FAIL_TIMEOUT；
+#     pytest 的 ERROR 项（setup / fixture 出错）不算先红；TASK_FLAKY_PROBE>0 且预算够时叠加那遍再跑一次，两遍都红才算。
+#     收集阶段就失败（测试没跑起来；用例里 import 失败不算）或命令本身跑不起来 → FAIL_UNPARSED；超时 → FAIL_TIMEOUT；
 #     cd 越出工作区 → UNVERIFIABLE（交付运行通过也一样：没法在开工版本上核对）。
 #   归属：pytest 的「文件::用例」、vitest 的「文件 > 用例」按文件判；没有文件的裸用例名（go test、node --test）只在本次只改了一个测试文件时算。
 #   有新失败时，交付命令与基线命令各重跑 TASK_FLAKY_PROBE 次（默认 2，0 = 不重跑，最多 5）。判抖动只认确凿的证据：
@@ -166,9 +167,10 @@ stops_early() {  # 命令带提前停的参数（-x / --exitfirst / --maxfail / 
 
 # ---- 先红后绿（--red-green）：交付后的测试叠到开工提交上必须是红的
 rg_test_re="$test_re|(^|/)conftest\.py$"
+rg_data_re='\.(json|ya?ml|toml|ini|cfg|txt|csv|tsv|md|xml|html?|snap|lock|dat|bin|png|jpe?g|gif)$'   # tests/ 下的数据 / 快照：照样叠加，但不算「测试文件」
 rg_cfg_re='(^|/)(pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini|\.coveragerc|Makefile|package\.json|(vitest|vite|jest|playwright|karma)\.config\.[a-z]+)$'
-# 收集 / 导入阶段的错误（测试根本没跑起来），只认行首；命令本身跑不起来（脚本 / 目录不存在）
-rg_collect_re='^[[:space:]]*(E[[:space:]]+)?([A-Za-z]*Error[[:space:]]*:?[[:space:]]*\[?)?(ERR_MODULE_NOT_FOUND|Cannot find module|ModuleNotFoundError|ImportError|Errors during collection|ERROR collecting|error: no tests ran|no tests ran|collected 0 items|No tests found|Failed to load url|SyntaxError)'
+# 收集阶段的错误（测试根本没跑起来）：只认运行器自己的收集标记。用例里 import 失败打出的「E   ImportError」不算，那是用例红了
+rg_collect_re='ImportError while importing test module|[0-9]+ errors? during collection|ERROR collecting |^collected 0 items|^no tests ran|^No tests? (files )?found|Failed to load url|^[[:space:]]*Error \[ERR_MODULE_NOT_FOUND\]'
 rg_shell_re='^[[:space:]]*(bash|sh|zsh|/bin/[a-z]+):.*(is a directory|command not found|No such file or directory|Permission denied)'
 repo_rel() {  # $1=相对 cd 目录的路径 → 相对项目根的规范路径
   python3 -c 'import os,sys;print(os.path.normpath(os.path.join(sys.argv[1],sys.argv[2])))' "$cddir" "$1"
@@ -181,32 +183,76 @@ rg_entry() {  # TEST_CMD 的入口脚本：解释器后第一个非选项参数�
   fi
   [[ -n "${toks[i]:-}" && "${toks[i]}" != -* ]] && printf '%s' "${toks[i]%%::*}"
 }
-rg_ids() {  # $1=输出文件 → 失败用例名：去掉 worktree / 项目根的绝对路径前缀，两次基线（不同 worktree）才比得上
+rg_norm() {  # stdin 的用例名去掉绝对路径前缀，变成相对 cd 目录的（与运行器输出相对路径时同口径），两次基线（不同 worktree）才比得上
   # 先比真实路径（/private/var/…）再比原路径（/var/…）：反过来会在真实路径中间命中，切出半截
-  failed_ids "$1" | P1="$(pwd -P)/" P2="$root/" P3="$(cd "$tmpd" && pwd -P)/" P4="$tmpd/" awk '
+  local cdp=""; [[ "$cddir" != "." ]] && cdp="$cddir/"
+  P1="$(pwd -P)/$cdp" P2="$root/$cdp" P3="$(cd "$tmpd" && pwd -P)/" P4="$tmpd/" CDP="$cdp" awk '
     { for (k = 1; k <= 4; k++) { p = ENVIRON["P" k]; i = index($0, p)
-        if (i) { r = substr($0, i + length(p)); if (k >= 3) sub(/^[^\/]+\//, "", r); $0 = substr($0, 1, i - 1) r } }
+        if (i) { r = substr($0, i + length(p))
+          if (k >= 3) { sub(/^[^\/]+\//, "", r); c = ENVIRON["CDP"]; if (c != "" && index(r, c) == 1) r = substr(r, length(c) + 1) }
+          $0 = substr($0, 1, i - 1) r } }
       sub(/^[ \t]+/, ""); sub(/^\.\//, ""); if ($0 != "") print }' | sort -u
 }
-rg_fail() {  # $1=VERDICT 正文 $2=叠加后基线的输出：证据与屏幕上换成基线输出尾部，人要看的是它
-  if [[ -n "${2:-}" && -f "$2" ]]; then
-    tail15="先红后绿基线（开工提交 + 交付后的测试）输出末 15 行："$'\n'"$(tail -n 15 "$2")"
-    printf '%s\n' "$tail15"
-  fi
-  verdict 1 "$1"
+rg_ids() { failed_ids "$1" | rg_norm; }
+rg_errs() {  # pytest 的 ERROR 项（setup / fixture 出错）：用例没跑到断言，不能当先红的证据
+  grep -oE '^ERROR [^ ]+|^\[gw[0-9]+\] \[ *[0-9]+%\] ERROR [^ ]+' "$1" | sed -E 's/^.*ERROR //' | rg_norm
+}
+rg_inside() {  # $1=相对项目根的路径：它的上级目录（解析符号链接后）落在叠加 worktree 里，且不经过 mkbase 软链的环境目录
+  python3 -c '
+import os, sys
+w = os.path.realpath(sys.argv[1]); d = os.path.realpath(os.path.join(w, os.path.dirname(sys.argv[2])))
+sys.exit(0 if d == w or d.startswith(w + os.sep) else 1)' "$rgw" "$1"
+}
+rg_tail() {  # $1=叠加后基线的输出：证据与屏幕上在交付输出尾部之后再附它的尾部，人要看的是它
+  local t="先红后绿基线（开工提交 + 交付后的测试）输出末 15 行："$'\n'"$(tail -n 15 "$1")"
+  printf '%s\n' "$t"; tail15="$tail15"$'\n'"$t"
+}
+rg_fail() { [[ -n "${2:-}" && -f "$2" ]] && rg_tail "$2"; verdict 1 "$1"; }
+rg_attr() {  # $1=新失败（每行一个，已去掉开工基线本来就有的）$2=ERROR 项 → 设置 attributed / bare / fileonly / alias / setup
+  local id file name rel t top
+  attributed=""; bare=""; fileonly=""; alias=""; setup=""
+  while IFS= read -r id; do
+    [[ -z "$id" ]] && continue
+    printf '%s\n' "$2" | grep -qxF -- "$id" && { setup="$setup $id"; continue; }
+    file=""; name=""
+    case "$id" in
+      gopkg:*) fileonly="$fileonly $id"; continue ;;        # go 包级失败：没有用例名
+      go:*) name="${id#go:}" ;;
+      *::*) file="${id%%::*}"; name="${id#*::}" ;;          # pytest
+      *' > '*) file="${id%% > *}"; name="${id#* > }" ;;     # vitest
+      *) if [[ -e "$rgw/$cddir/$id" ]] || printf '%s\n' "$id" | grep -qE "$rg_test_re"; then file="$id"; else name="$id"; fi ;;
+    esac
+    if [[ -n "$file" ]]; then
+      rel="$(repo_rel "$file")"
+      for t in "${tests[@]}"; do
+        if [[ "$rel" == "$t" ]]; then
+          [[ -n "$name" ]] && attributed="$attributed$id"$'\n' || fileonly="$fileonly $id"
+          continue 2
+        fi
+        [[ "${rel##*/}" == "${t##*/}" ]] && alias="$alias $id"
+      done
+      [[ -z "$name" ]] && fileonly="$fileonly $id"
+    elif (( ${#tests[@]} == 1 )); then
+      # 裸用例名（go test / node --test）：只改了一个测试文件，且用例名出现在它这次新增的行里，才归给它
+      top="${name%%/*}"
+      if git diff "$start" HEAD -- "${tests[0]}" | grep '^+' | grep -qF -- "$top"; then attributed="$attributed$id"$'\n'
+      else bare="$bare $id"; fi
+    else bare="$bare $id"; fi
+  done <<<"$1"
 }
 red_green() {  # 判出 PASS / PASS_PREEXISTING / FLAKY 之后调用；不过关就直接下结论退出，过了打印 REDGREEN: 用例
   (( redgreen )) || return 0
   (( outside )) && verdict 1 "UNVERIFIABLE 先红后绿：cd 越出工作区（${cddir}），无法在开工版本上重跑测试"
-  local f entry tests=() overlay=() t0 rgw="$tmpd/rg" rout="$tmpd/rgout" rr plain ids fresh id file name rel t
-  local attributed="" bare="" fileonly="" alias=""
+  local f entry tests=() overlay=() t0 rgw="$tmpd/rg" rout="$tmpd/rgout" rr plain ids fresh why="" again
+  local attributed bare fileonly alias setup
   entry="$(rg_entry)"; [[ -n "$entry" ]] && entry="$(repo_rel "$entry")"
   while IFS= read -r -d '' f; do
-    if printf '%s\n' "$f" | grep -qE "$rg_test_re"; then tests+=("$f"); overlay+=("$f")
+    if printf '%s\n' "$f" | grep -qE "$rg_test_re"; then
+      overlay+=("$f"); printf '%s\n' "$f" | grep -qiE "$rg_data_re" || tests+=("$f")
     elif printf '%s\n' "$f" | grep -qE "$rg_cfg_re" || [[ "$f" == "$entry" ]]; then overlay+=("$f"); fi
   done < <(git -c core.quotePath=false diff --name-only -z --diff-filter=AMR "$start" HEAD)
   (( ${#tests[@]} )) || verdict 1 "FAIL_NOT_RED 交付没有新增或改动测试文件，证明不了测试覆盖了本次改动"
-  # 未叠加的开工基线：失败了的才算「本来就红」；导入 / 收集错误的红不算（测试根本没跑起来）
+  # 未叠加的开工基线：失败了的才算「本来就红」；收集阶段就失败的红不算（测试根本没跑起来）
   if [[ -z "$wt" ]]; then
     mkbase "$tmpd/base" || verdict 1 "FAIL_UNPARSED 无法建基线 worktree"
     wt="$tmpd/base"; bbody="$(base_body "$wt")"; bout="$tmpd/bout"
@@ -215,10 +261,11 @@ red_green() {  # 判出 PASS / PASS_PREEXISTING / FLAKY 之后调用；不过关
   fi
   plain=""
   [[ $brc -ne 0 ]] && ! grep -qE "$rg_collect_re" "$bout" && plain="$(rg_ids "$bout")"
-  # 叠加：另一份 worktree，与上面那遍隔离（别让它留下的状态文件把新测试垫红）
+  # 叠加：另一份 worktree，与上面那遍隔离（别让它留下的状态文件把新测试垫红）；内容取 HEAD 里提交的，不取工作区
   mkbase "$rgw" || verdict 1 "FAIL_UNPARSED 无法建先红后绿基线 worktree"
   for f in "${overlay[@]}"; do
-    mkdir -p "$rgw/$(dirname "$f")" && cp -p "$root/$f" "$rgw/$f" || verdict 1 "FAIL_UNPARSED 先红后绿：叠加 $f 失败"
+    rg_inside "$f" || verdict 1 "FAIL_UNPARSED 先红后绿：$f 的目录经符号链接指到基线 worktree 之外，不叠加"
+    mkdir -p "$rgw/$(dirname "$f")" && git show "HEAD:$f" >"$rgw/$f" || verdict 1 "FAIL_UNPARSED 先红后绿：叠加 $f 失败"
     rm -rf "$rgw/$(dirname "$f")/__pycache__"
   done
   rm -rf "$rgw/.pytest_cache" "$rgw/$cddir/.pytest_cache" "$rgw/$cddir/__pycache__"
@@ -226,7 +273,7 @@ red_green() {  # 判出 PASS / PASS_PREEXISTING / FLAKY 之后调用；不过关
   [[ $rr -eq 142 ]] && rg_fail "FAIL_TIMEOUT（先红后绿基线 ${tmo}s）" "$rout"
   [[ $rr -eq 0 ]] && rg_fail "FAIL_NOT_RED 改动的测试叠到开工提交上仍然全部通过，没有覆盖本次改动：${tests[*]}" "$rout"
   grep -qE "$rg_collect_re" "$rout" &&
-    rg_fail "FAIL_UNPARSED 先红后绿：基线在导入 / 收集阶段就失败，测试没跑起来（新符号的 import 放进用例里，让失败落在用例上）" "$rout"
+    rg_fail "FAIL_UNPARSED 先红后绿：基线在收集阶段就失败，测试没跑起来（新函数 / 模块的 import 放进用例里，让失败落在用例上）" "$rout"
   ids="$(rg_ids "$rout")"
   if [[ -z "$ids" ]]; then
     grep -qiE "$rg_shell_re" "$rout" && rg_fail "FAIL_UNPARSED 先红后绿：基线上命令没跑起来（脚本 / 目录问题） rc=$rr" "$rout"
@@ -237,41 +284,31 @@ red_green() {  # 判出 PASS / PASS_PREEXISTING / FLAKY 之后调用；不过关
     stops_early && rg_fail "RED_GREEN_AMBIGUOUS 基线的失败都是开工提交上本来就有的，命令带提前停参数，改动的测试可能没跑到" "$rout"
     rg_fail "FAIL_NOT_RED 基线上的失败都是开工提交上本来就有的，没有一条来自改动的测试（${tests[*]}）" "$rout"
   fi
-  while IFS= read -r id; do
-    file=""; name=""
-    case "$id" in
-      gopkg:*) file="${id#gopkg:}" ;;                       # go 包级失败：没有用例名
-      go:*) name="${id#go:}" ;;
-      *::*) file="${id%%::*}"; name="${id#*::}" ;;          # pytest
-      *' > '*) file="${id%% > *}"; name="${id#* > }" ;;     # vitest
-      *) if [[ -e "$rgw/$cddir/$id" ]] || printf '%s\n' "$id" | grep -qE "$rg_test_re"; then file="$id"; else name="$id"; fi ;;
-    esac
-    if [[ -n "$file" && "$id" != gopkg:* ]]; then
-      rel="$(repo_rel "$file")"
-      for t in "${tests[@]}"; do
-        if [[ "$rel" == "$t" ]]; then
-          [[ -n "$name" ]] && attributed="$attributed$id"$'\n' || fileonly="$fileonly $id"
-          continue 2
-        fi
-        [[ "${rel##*/}" == "${t##*/}" ]] && alias="$alias $id"
-      done
-      [[ -z "$name" ]] && fileonly="$fileonly $id"
-    elif [[ -n "$file" ]]; then fileonly="$fileonly $id"
-    elif (( ${#tests[@]} == 1 )); then attributed="$attributed$id"$'\n'
-    else bare="$bare $id"; fi
-  done <<<"$fresh"
+  rg_attr "$fresh" "$(rg_errs "$rout")"
+  # 先红要稳：重跑一遍叠加的基线（TASK_FLAKY_PROBE=0 或预算不够就不复核），两遍都红的用例才算
+  if [[ -n "$attributed" && $probe -gt 0 ]] && (( SECONDS - t_begin + t_del <= budget )); then
+    t0=$SECONDS; RERUN=1 run "$rgw" "$tmpd/rgout2" "$(base_body "$rgw")"; again=$?; t_base=$((t_base + SECONDS - t0))
+    [[ $again -eq 142 ]] && rg_fail "FAIL_TIMEOUT（先红后绿基线复核 ${tmo}s）" "$tmpd/rgout2"
+    again="$(comm -12 <(printf '%s' "$attributed" | sort -u) <(rg_ids "$tmpd/rgout2"))"
+    [[ -z "$again" ]] && rg_fail "RED_GREEN_AMBIGUOUS 先红不稳：改动的测试在开工提交上第一遍红、复核那遍没红（$(printf '%s' "$attributed" | paste -sd ' ' - | cut -c1-120)）" "$tmpd/rgout2"
+    attributed="$again"$'\n'
+  fi
   if [[ -n "$attributed" ]]; then
-    attributed="$(printf '%s' "$attributed" | sed 's/^/  REDGREEN: /')"
+    attributed="$(printf '%s' "$attributed" | grep -v '^$' | sed 's/^/  REDGREEN: /')"
     printf '%s\n' "$attributed"; tail15="$tail15"$'\n'"$attributed"   # 证据里也记下是哪些用例先红后绿
     return 0
   fi
-  local why=""
-  [[ -n "$bare" ]] && why="${why}；只有裸用例名（$(printf '%s' "${bare# }" | cut -c1-120)），而本次改了 ${#tests[@]} 个测试文件，无法判断归属"
+  [[ -n "$setup" ]] && why="${why}；只有 setup / fixture 出错（$(printf '%s' "${setup# }" | cut -c1-120)），用例没跑到断言"
+  [[ -n "$bare" ]] && why="${why}；只有裸用例名（$(printf '%s' "${bare# }" | cut -c1-120)），本次改了 ${#tests[@]} 个测试文件或用例名不在改动的测试里，无法判断归属"
   [[ -n "$fileonly" ]] && why="${why}；只有文件级失败（$(printf '%s' "${fileonly# }" | cut -c1-120)），没有用例名"
   [[ -n "$alias" ]] && why="${why}；失败路径与改动的测试只在文件名上一致（$(printf '%s' "${alias# }" | cut -c1-120)）"
   [[ -n "$why" ]] && rg_fail "RED_GREEN_AMBIGUOUS 基线红了，但无法把失败归到改动的测试：${why#；}" "$rout"
   rg_fail "FAIL_NOT_RED 基线上的新失败没有一条来自改动的测试（${tests[*]}）：$(printf '%s\n' "$fresh" | head -n 8 | paste -sd ' ' -)" "$rout"
 }
+# 重跑次数与预算：新失败判抖动（第 4 步）和先红后绿复核共用
+probe="${TASK_FLAKY_PROBE:-2}"; [[ "$probe" =~ ^[0-9]+$ ]] && probe=$((10#$probe)) || probe=2
+(( probe > 5 )) && probe=5
+budget="${TASK_VERIFY_BUDGET:-540}"; [[ "$budget" =~ ^[0-9]+$ ]] && budget=$((10#$budget)) || budget=540
 trap cleanup EXIT; trap 'exit 130' INT TERM   # 被 Bash 工具杀掉也不留基线 worktree / 临时文件
 gfp=""; [[ -d .claude/auto ]] && green_clean && gfp="$(green_fp)"   # 跑之前取：测试可能往工作区落文件
 out="$tmpd/out"; t0=$SECONDS; run "$root" "$out"; rc=$?; t_del=$((SECONDS - t0)); t_run=$t_del
@@ -313,9 +350,6 @@ new=$(comm -23 <(printf '%s\n' "$now") <(printf '%s\n' "$base_fail") | grep -v '
 
 # ---- 4. 新失败重跑：交付侧重跑整体通过、或基线侧也红过 → 抖动（FLAKY），不算本任务弄坏的
 flaky=""
-probe="${TASK_FLAKY_PROBE:-2}"; [[ "$probe" =~ ^[0-9]+$ ]] && probe=$((10#$probe)) || probe=2
-(( probe > 5 )) && probe=5
-budget="${TASK_VERIFY_BUDGET:-540}"; [[ "$budget" =~ ^[0-9]+$ ]] && budget=$((10#$budget)) || budget=540
 # 能否按单个用例判转绿：签名模式不行（签名常带端口 / 路径等随机内容）；带提前停参数的不行（没出现可能是没跑到）
 full_run=1
 [[ $mode == sig ]] && full_run=0

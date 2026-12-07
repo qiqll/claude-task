@@ -238,7 +238,9 @@ echo "ONLY_TESTS $only"
 
 # ---- 先红后绿：派发时冻结的定义或现在的任务行里有「验收方式：红转绿」就要（两处取并集：删掉标记也关不掉）
 rg=no
-grep -qE '^验收方式=.*红转绿' .claude/auto/def 2>/dev/null && rg=yes
+# 冻结文件只在指纹对得上本任务的 def_hash 时采信（旧版派发 / 上一个任务留下的不算）
+[[ -n "$def_hash" && -f .claude/auto/def && "$(sha <.claude/auto/def)" == "$def_hash" ]] &&
+  grep -qE '^验收方式=.*红转绿' .claude/auto/def && rg=yes
 [[ -n "${now_def:-}" ]] || now_def="$(def_text "$task")" || now_def=""   # DEF NONE 时上面没取
 printf '%s\n' "$now_def" | grep -qE '^验收方式=.*红转绿' && rg=yes
 echo "REDGREEN $rg"
