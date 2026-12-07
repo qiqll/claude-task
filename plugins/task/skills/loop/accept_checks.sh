@@ -4,9 +4,15 @@
 #     没有报告（FAILED 回滚前核对）时 COMMITS 传 '—'：提交归属只看 message 是否含任务 ID
 #   accept_checks.sh --dirty：输出此刻的脏文件路径（逗号分隔、原始 UTF-8、不转义），派发时记进 current 的 dirty=
 #     与本脚本、worker_progress.sh 的比较口径一致；手拼 git status --porcelain 会把中文路径转义成 "\346…"，比不上
+#   accept_checks.sh --def T-0NN：派发时冻结任务定义（优先级 / 标题 / 验收 / 验收方式 / 外部验证）到 .claude/auto/def，
+#     输出指纹（记进 current 的 def_hash=）；backlog 里找不到该任务行时退出码 2
+#   accept_checks.sh --evidence <current 文件>：把 verify_tests.sh 写的 .claude/auto/evidence/T-0NN.test 与 current 的
+#     开工提交、定义指纹合成 .claude/auto/evidence/T-0NN.md（归档时抄进 dev-progress），run.log 追加 EVIDENCE 行
 #   输出（每项一行，顺序固定；列表项另起缩进行）：
 #     ATTRIB OK <n> | ATTRIB EMPTY | ATTRIB FOREIGN <n>      区间提交都在 COMMITS 里且 message 含任务 ID；FOREIGN 后列出不认识的提交
 #     SCOPE OK | SCOPE VIOLATION                              diff 碰了开工脏文件或 backlog / dev-plan / dev-progress
+#     DEF OK | DEF NONE | DEF DRIFT | DEF MISSING            任务定义与派发时冻结的是否一致（NONE = current 没有 def_hash，旧版派发）；
+#                                                             DRIFT 列出变了的字段，MISSING = backlog 里该任务行没了
 #     LEFTOVER NONE | LEFTOVER <n>                            git status 相对 dirty 新增的脏文件（worker 遗留）
 #     WEAKEN OK | WEAKEN WARN <n> | WEAKEN ERROR              check_test_weakening.sh 的结论，WARN 原文另起行
 #     RISK NONE | RISK <n>                                    命中高风险区域的路径（依赖清单只在依赖段变化时算）
@@ -29,11 +35,53 @@ porcelain_paths() {
 }
 if [[ "${1:-}" == "--dirty" ]]; then porcelain_paths | paste -sd, -; exit 0; fi
 
+# 任务定义：所在优先级表、标题、备注里第一条「验收：」「验收方式：」「外部验证：」子句（子句按 ；/;/ · 切），每行 key=value
+def_text() {
+  awk -v id="$1" '
+    function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
+    /^## / { sec = ""; if ($0 ~ /^## P[0-3]/) sec = substr($0, 4, 2); next }
+    sec == "" || !/^\|/ { next }
+    {
+      line = $0; gsub(/\\\|/, "\001", line)
+      n = split(line, c, "|"); if (n < 8 || trim(c[2]) != id) next
+      note = c[7]; gsub(/；|;| · /, "\002", note)
+      m = split(note, cl, "\002"); acc = ""; how = ""; ext = ""
+      for (i = 1; i <= m; i++) {
+        t = trim(cl[i])
+        if (acc == "" && index(t, "验收：") == 1) acc = t
+        else if (how == "" && index(t, "验收方式：") == 1) how = t
+        else if (ext == "" && index(t, "外部验证：") == 1) ext = t
+      }
+      out = "优先级=" sec "\n任务=" trim(c[3]) "\n验收=" acc "\n验收方式=" how "\n外部验证=" ext
+      gsub(/\001/, "\\|", out); print out; found = 1; exit
+    }
+    END { exit found ? 0 : 1 }' .claude/backlog.md
+}
+sha() { { command -v shasum >/dev/null && shasum -a 256 || sha256sum; } | cut -c1-16; }
+if [[ "${1:-}" == "--def" ]]; then
+  [[ -n "${2:-}" ]] || { echo "用法: $0 --def T-0NN" >&2; exit 2; }
+  d="$(def_text "$2")" || { echo "backlog 里找不到 $2" >&2; exit 2; }
+  mkdir -p .claude/auto && printf '%s\n' "$d" >.claude/auto/def
+  printf '%s\n' "$d" | sha; exit 0
+fi
+
+evidence=0; [[ "${1:-}" == "--evidence" ]] && { evidence=1; shift; }
 cur="${1:-}"; commits="${2:-}"
 [[ -n "$cur" && -f "$cur" ]] || { echo "用法: $0 <current 文件> '<COMMITS>'" >&2; exit 2; }
 field() { sed -n "s/^$1=//p" "$cur" | head -n 1; }
-task="$(field task)"; start="$(field start_sha)"; dirty="$(field dirty)"
+task="$(field task)"; start="$(field start_sha)"; dirty="$(field dirty)"; def_hash="$(field def_hash)"
 [[ -n "$task" ]] || { echo "current 缺少 task" >&2; exit 2; }
+if (( evidence )); then
+  ev=".claude/auto/evidence/$task"
+  [[ ! -f "$ev.test" && -f "$ev.md" ]] && { echo "$ev.md"; exit 0; }   # 已合成过（落盘中断后续跑）
+  [[ -f "$ev.test" ]] || { echo "没有 $ev.test（verify_tests.sh 第 4 个参数没给？）" >&2; exit 2; }
+  verdict="$(sed -n 's/^VERDICT: //p' "$ev.test" | tail -n 1)"
+  { echo "开工提交 \`${start:0:7}\` · 定义指纹 \`${def_hash:-—}\` · 测试 ${verdict:-—}"
+    echo '```'; grep -v '^VERDICT: ' "$ev.test"; echo '```'; } >"$ev.md"
+  rm -f "$ev.test"
+  printf '%s | %s | EVIDENCE | start=%s def=%s test=%s\n' "$(date '+%F %T')" "$task" "${start:0:7}" "${def_hash:-—}" "${verdict%% *}" >>.claude/auto/run.log
+  echo "$ev.md"; exit 0
+fi
 git rev-parse --verify -q "${start:-x}^{commit}" >/dev/null || { echo "current 的 start_sha 无效: $start" >&2; exit 2; }
 in_dirty() { case ",$dirty," in *",$1,"*) return 0 ;; esac; return 1; }
 list() { while IFS= read -r l; do [[ -n "$l" ]] && echo "  $l"; done; }
@@ -65,6 +113,17 @@ while IFS= read -r p; do
   in_dirty "$p" && bad="$bad${p}（开工脏文件）"$'\n'
 done <<< "$changed"
 if [[ -n "$bad" ]]; then echo "SCOPE VIOLATION"; printf '%s' "$bad" | list; else echo "SCOPE OK"; fi
+
+# ---- 任务定义（派发后被改窄 / 删掉）
+if [[ -z "$def_hash" ]]; then echo "DEF NONE"
+elif ! now_def="$(def_text "$task")"; then echo "DEF MISSING"
+elif [[ "$(printf '%s\n' "$now_def" | sha)" == "$def_hash" ]]; then echo "DEF OK"
+else
+  echo "DEF DRIFT"
+  if [[ -f .claude/auto/def ]]; then
+    diff <(cat .claude/auto/def) <(printf '%s\n' "$now_def") | sed -n 's/^< /派发时 /p; s/^> /现在 /p' | list
+  else echo "  （.claude/auto/def 不在，无法列出差异）"; fi
+fi
 
 # ---- 遗留（与开工时 dirty 同口径：git status --porcelain 的默认粒度）
 left=""

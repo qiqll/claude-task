@@ -2,6 +2,16 @@
 
 All notable changes to the `task` plugin. Versions follow [semver](https://semver.org/); the version in `plugins/task/.claude-plugin/plugin.json` is what Claude Code uses to detect updates.
 
+## 0.3.15 — 2026-12-07
+
+Acceptance follow-ups from dsh-task-suite 1.2.3–1.2.5:
+
+- Flaky tests: when the delivery shows a failure the starting commit doesn't have, `verify_tests.sh` re-runs the delivery and the baseline `TASK_FLAKY_PROBE` times (default 2, `0` off; reruns don't write bytecode). A case that passes in a delivery rerun, or fails on the baseline in any rerun, is `FLAKY`. If every new failure is flaky the verdict is `FLAKY <n>`: not a failure and no `noprog`, but the delivery run was red, so the task goes to 待验证 with `⚠ flaky 测试：…`, which is never auto-accepted or passed by timeout (pane, `/task:status` and VERIFY §3 treat it as a hold). Stable failures still give `FAIL_NEW`, now listing only those. A rerun that times out is `FAIL_TIMEOUT`; one that fails without parseable cases is `FAIL_UNPARSED`.
+- `TEST_CMD` with `cd` outside the project: a failure can't be compared on the starting commit, so the verdict is `UNVERIFIABLE` and the task goes to 待决策 without counting as a failure. An absolute `cd` inside the project is turned into a relative one, so the baseline runs in the same directory. A passing run is `PASS` as before. The worker is told to `cd` into project directories only.
+- Frozen task definition: at dispatch `accept_checks.sh --def T-0NN` saves the task's priority table, title, `验收：`, `验收方式：` and `外部验证：` clauses to `.claude/auto/def` and returns a fingerprint (`def_hash` in `current`). Acceptance prints `DEF OK | NONE | DRIFT | MISSING`; on drift or a deleted row the dispatcher restores the definition and sends the task to 待决策 with `默认通过：否`. Auto acceptance rule (b) also needs the report's `ACCEPTANCE` to match the backlog's.
+- External check: `/task:add` writes `外部验证：<what to check>` plus `默认通过：否` when done depends on something outside the repo (staging, another repo, a deployed service). Such a task is never auto-accepted, never gets `验收方式：自动`, and the worker puts the check first in `VERIFY`. Semicolons inside acceptance criteria are written as commas so a criterion stays one clause.
+- Acceptance evidence: `verify_tests.sh` takes an optional 4th argument and saves the delivery run's last 15 lines and verdict there; `accept_checks.sh --evidence` combines them with the starting commit and definition fingerprint into `.claude/auto/evidence/T-0NN.md` and logs an `EVIDENCE` line in `run.log`. Archiving (any way of closing) copies it into the `dev-progress.md` record as `**验收证据：**`.
+
 ## 0.3.14 — 2026-12-04
 
 The dispatcher no longer grows with every heartbeat and task:

@@ -35,8 +35,10 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `.claude/auto/dispatcher` | 插件钩子 | 调度员会话 id（不用手动维护） |
 | `.claude/auto/verify-checked` | 调度员 | 当天已做过待验证到期检查的日期（`date +%F`） |
 | `.claude/auto/idle-sig` | `tick.sh --mark-idle` | 进入空闲时 backlog / dev-plan 的指纹；没变心跳就不唤醒你 |
+| `.claude/auto/def` | `accept_checks.sh --def` | 派发时冻结的任务定义（优先级 / 标题 / 验收 / 验收方式 / 外部验证），被改时照它恢复 |
+| `.claude/auto/evidence/T-0NN.*` | `verify_tests.sh` / `accept_checks.sh --evidence` | 验收证据（开工提交、定义指纹、测试结论与输出尾部），归档时抄进 `dev-progress.md` 后删除 |
 
-**`current` 字段**：`task=T-0NN` `nonce=<8位随机hex>` `phase=<见下>` `start_sha=` `dirty=<开工时的脏文件，逗号分隔，用 accept_checks.sh --dirty 生成>` `started=<epoch>` `worker=worker-T-0NN` `output=<output 文件路径>` `nudged=<看门狗催促时间 epoch，未催促则无此行>` `watch_ok=<看门狗判定正常的时间 epoch，同上>` `report_seen=<进入 review_pending 时 output 里 NONCE 行数，tick.sh 只认之后的新报告>` `reject_n=<本任务 REJECT_CMD 次数>` `resume_n=<本任务基础设施中断续做次数>`（后三个没有就当 0；计数一律记在 current，不要只记在对话里，上下文会被清理） `run_started=<本次 /task:loop 启动 epoch>` `max=` `hours=` `done=<本次已交付数>` `noprog=<连续无进展数>`。
+**`current` 字段**：`task=T-0NN` `nonce=<8位随机hex>` `phase=<见下>` `start_sha=` `dirty=<开工时的脏文件，逗号分隔，用 accept_checks.sh --dirty 生成>` `def_hash=<任务定义指纹，用 accept_checks.sh --def 生成>` `started=<epoch>` `worker=worker-T-0NN` `output=<output 文件路径>` `nudged=<看门狗催促时间 epoch，未催促则无此行>` `watch_ok=<看门狗判定正常的时间 epoch，同上>` `report_seen=<进入 review_pending 时 output 里 NONCE 行数，tick.sh 只认之后的新报告>` `reject_n=<本任务 REJECT_CMD 次数>` `resume_n=<本任务基础设施中断续做次数>`（后三个没有就当 0；计数一律记在 current，不要只记在对话里，上下文会被清理） `run_started=<本次 /task:loop 启动 epoch>` `max=` `hours=` `done=<本次已交付数>` `noprog=<连续无进展数>`。
 没有 current 时，`run_started/max/hours/done/noprog` 记在 `.claude/auto/session`（同格式），派发时拷进 current。
 
 **phase 状态机**：`running` →（报告到达）`accepting` →（结论已定）`accepted` →（backlog 已提交）删除 current。另有 `review_pending`（等 worker 按代审查结果修复）、`halted`（需求方喊立刻停）。
@@ -80,7 +82,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    - 跳过 `待决策` / `阻塞` / `待验证` / `已完成`，以及「自动失败×2」的、**仍在 P3 表里**且备注含「AI 衍生 P3，只录不做」的。需求方已把它挪到 P0–P2 表（提级）却忘了删这句时，照常派发，开工登记时顺手把这句删掉。
    - `dev-plan.md` 当前批次里标「需需求方定 / 先不排」的任务 → 不派发，挪进「待决策」表（问题从 dev-plan 理由里抄），按「通知需求方」发通知（去重键 `T-0NN:待决策:plan`），然后继续挑。
    - P0 永远最先。无可做任务 → 转 D。
-5. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`nonce=$(openssl rand -hex 4)`。
+5. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`def_hash=$(bash $SK/accept_checks.sh --def T-0NN)`（冻结验收标准等定义，防止派发后被改窄）、`nonce=$(openssl rand -hex 4)`；`rm -f .claude/auto/evidence/T-0NN.*`（上一轮的证据作废）。
 6. **派发 worker**：Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。prompt 只给：
    ```
    读取并严格遵循 ${CLAUDE_PLUGIN_ROOT}/skills/auto/SKILL.md，交付任务 T-0NN。
@@ -99,20 +101,23 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 **C1. `RESULT: DONE` 的机器验收**（全部亲自跑，任一不过就降级）：
 
-1. `bash $SK/accept_checks.sh .claude/auto/current '<报告 COMMITS 原文>'` —— 一次跑完提交归属、越界、遗留、测试改弱、高风险区域，只输出结论行：
+1. `bash $SK/accept_checks.sh .claude/auto/current '<报告 COMMITS 原文>'` —— 一次跑完提交归属、越界、任务定义、遗留、测试改弱、高风险区域，只输出结论行：
 
 | 输出 | 处理 |
 |------|------|
 | `ATTRIB FOREIGN`（区间里有提交不在报告 `COMMITS` 里、或 message 不含 `T-0NN`） | **不回滚**，挂待决策「验收区间出现非本任务提交」，转 E（工作区独占被打破，等人处理） |
 | `ATTRIB EMPTY`（`<start>..HEAD` 没有提交） | FAILED（无提交） |
 | `SCOPE VIOLATION`（diff 含开工脏文件或 backlog / dev-plan / dev-progress） | FAILED |
+| `DEF DRIFT` / `DEF MISSING`（派发后任务的优先级 / 标题 / 验收 / 验收方式 / 外部验证被改了，或任务行没了） | 按 `.claude/auto/def` 把这几项改回派发时的值（行没了就在原优先级表重建）；**不自动验收、不默认通过**：结论 `待决策`「T-0NN 的任务定义在派发后被改动：<列出的字段>，按哪版验收？」，备注加 `默认通过：否`，commit 保留。不计失败、不计 noprog。`DEF NONE`（旧版派发没有指纹）照常 |
 | `LEFTOVER <n>`（git status 相对 dirty 新增的脏文件 = worker 遗留） | 列出来，挂待决策「worker 遗留未提交改动：<文件>」，任务仍按其余检查定结论 |
 | `WEAKEN WARN` / `WEAKEN ERROR` | ERROR 当作有疑点；WARN 条目在 `TEST_CHANGES` 里都有理由 → 照常，备注加「⚠ 测试有改动：…」；有未说明的 → 待决策「测试改动需确认」 |
 | `RISK <n>`（路径命中 migration / auth / 计费 / Docker / CI / 依赖等；`package.json` / `pyproject.toml` 只在依赖段变化或 lock 文件变化时算） | **一律**在备注加「⚠ 高风险区域改动：<路径>」；`ASSUMPTIONS` 不是 `—` → 待决策「高风险区域内的自选方案需确认」（commit 保留） |
 | `ONLY_TESTS yes` / `no` | 供 VERIFY §2(a)「只动测试」判定 |
 | 退出码 2 | current 字段坏了：不判结论，挂待决策「验收脚本失败：<原样错误>」，转 E |
 
-2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900`，只看最后 15 行；Bash 工具 timeout 设 1000000。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → current 的 `reject_n` 加 1：加完是 1 → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程（写 `phase=review_pending` 与 `report_seen`），SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`；加完 ≥ 2 → FAILED；`FAIL_*` → FAILED。
+2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900 .claude/auto/evidence/T-0NN.test`（第 4 个参数存验收证据），只看最后 15 行；Bash 工具 timeout 设 1000000。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → current 的 `reject_n` 加 1：加完是 1 → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程（写 `phase=review_pending` 与 `report_seen`），SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`；加完 ≥ 2 → FAILED；`FAIL_*` → FAILED。
+   - `FLAKY <n>`：新失败重跑后都是抖动（交付侧时红时绿，或开工版本上也红过）。不算失败、不计 noprog，其余检查照常；但交付运行是红的：不判自动验收，结论 `待验证`，备注加 `⚠ flaky 测试：<FLAKY 用例>`（不默认通过，要人确认）。`FAIL_NEW` 下面也列了 `FLAKY:` 的，只按稳定的 `NEW:` 定失败，备注顺带记一句 flaky 用例。
+   - `UNVERIFIABLE`（`TEST_CMD` 的 `cd` 越出了工作区，有失败却没法在开工版本上比对）：不算失败、不计 noprog，结论 `待决策`「T-0NN 测试有失败，cd 越出工作区无法比对基线：<失败摘要>，是既有失败吗？」，commit 保留。交付运行通过时脚本直接给 `PASS`，不会走到这里。
 
 **未修的 High / Critical**：报告 `DERIVED` 里有任何一条 `级别` 是 High / Critical（安全的和一般的都算），就不判自动验收，结论直接 `待验证`，备注加 `默认通过：否；⚠ 遗留未修 High/Critical：<条目一句话>`。这类问题必须由人看过，不能靠超时关掉。
 
@@ -123,7 +128,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 **C3. 衍生任务**（报告 `DERIVED` 不是 `—` 时）：按 OUTCOMES §3 录入。
 
 **C4. 落盘**（顺序不可换）：
-1. 写 `phase=accepted`，并把结论（最终状态 + 备注要点）写进 current 的 `verdict=` 行。
+1. 写 `phase=accepted`，并把结论（最终状态 + 备注要点）写进 current 的 `verdict=` 行。结论是 `待验证` / `已完成`（DONE 过了验收）→ `bash $SK/accept_checks.sh --evidence .claude/auto/current`（合成 `.claude/auto/evidence/T-0NN.md`、`run.log` 记 `EVIDENCE` 行；重跑无副作用）；其他结论 `rm -f .claude/auto/evidence/T-0NN.*`。
 2. 改 backlog（结论 + 衍生）、`dev-plan.md` 清空「进行中任务」并刷新「当前批次」；「最后更新」只写日期 + 本任务一句话（历史在 `run.log` / `dev-progress.md`）。结论 `已完成`（自动验收）→ 同时按 VERIFY §4 归档（删 backlog 行、写 dev-progress）。commit `docs(task): T-0NN 自动交付<结果>`（只 add backlog / dev-plan，归档时加 dev-progress）。
 3. 更新 session：DONE→待验证 或 DONE→已完成 时 `done+1, noprog=0`；无进展类 `noprog+1`；其他不变。删 current。`run.log` 追加 `<时间> | T-0NN | <RESULT>→<最终状态> | commits <n> | <耗时> | 衍生 <n> | <一句话>`（自动验收写 `DONE→已完成（自动验收）`）。
 4. 给需求方 3–6 行简报：结果、改了什么、请怎么验证（来自 `BRIEF` / `VERIFY`）；自动验收的写明「已免验关闭（规则 a|b），有问题随时 `qtask -d T-0NN 打回：…`」；进了待决策的把问题和选项直接贴出来。

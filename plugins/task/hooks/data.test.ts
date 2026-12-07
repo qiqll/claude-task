@@ -351,7 +351,7 @@ describe('snapshot', () => {
     expect(verifyExpiry(t(''), 7, now)).toBeNull()
     // Across a month end.
     expect(verifyExpiry(t('2026-10-28'), 7, now)?.due).toBe('2026-11-04')
-    for (const note of ['默认通过：否', '⚠ 高风险区域改动：src/auth.py', '⚠ 测试有改动：删 1 例']) expect(verifyExpiry(t('2026-11-10', '', note), 7, now)?.hold).toBe(true)
+    for (const note of ['默认通过：否', '⚠ 高风险区域改动：src/auth.py', '⚠ 测试有改动：删 1 例', '⚠ flaky 测试：tests/a.py::t']) expect(verifyExpiry(t('2026-11-10', '', note), 7, now)?.hold).toBe(true)
   })
 
   test('human metrics with no run.log are empty and render as —', () => {
