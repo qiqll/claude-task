@@ -50,7 +50,7 @@ docs/promo/publish.sh         # 推送 main+tag、设置 About/topics、开启 P
 
 ## 6. 插件目录与发布渠道
 
-> 来源：[`channels-research-2026-12-03.md`](channels-research-2026-12-03.md)（2026-12-03 核实，替代 2026-11-17 的未核实结论）。「核实状态」写的是当时的依据：「已核实」= 读过官方文档 / README / CONTRIBUTING；「已打开」= 页面能打开但规则没细读；「仅搜索摘要」「未核实」= 动手前必须自己点进去看当前规则。规则会变，距核实日期超过一个月的先复核。
+> 来源：[`channels-research-2026-12-03.md`](channels-research-2026-12-03.md)（2026-12-03 核实，替代 2026-11-17 的未核实结论）。「核实状态」写的是当时的依据：「已核实」= 读过官方文档 / README / CONTRIBUTING / 提交页；「依据 …」= 只读到站点的机器可读说明（如 `llms-full.txt`），主站没打开；「已打开」= 页面能打开但规则没细读；「仅搜索摘要」「未核实」= 动手前必须自己点进去看当前规则；「不可用」= 站点打不开或已停用。「核实日期」是调研日期，状态为「未核实」的行表示那天查过但没查到规则，不代表核实过。规则会变，距核实日期超过一个月的先复核。
 >
 > 2026-11-17 旧表里的三条结论已被推翻：**上架官方目录后不会自动进 `/plugin` → Discover**；**claude-plugins.dev 疑似下线**，不存在「自动抓取不用操作」；**awesome-claude-code 门槛已确认**为首次提交满 14 天（且持续有提交）或 ≥100 star。
 
@@ -94,9 +94,9 @@ docs/promo/publish.sh         # 推送 main+tag、设置 About/topics、开启 P
 
 ### 6.3 节奏
 
-1. **现在可做（被动收录）**：claudemarketplaces.com（先搜再提）、Anthropic 官方目录、composio-community PR、awesome-claude-code Issue（14 天条件已满足，只试一次）。提交文字见 posts.md 末尾。
+1. **仓库公开、第 1–5 节做完后即可做（被动收录）**：claudemarketplaces.com（先搜再提）、Anthropic 官方目录、composio-community PR。awesome-claude-code 的 14 天条件已满足，但作者建议先有用户再提交、而且只能试一次，等有一些真实用户 / star 后再提。提交文字：awesome-claude-code 见 posts.md 末尾，其余渠道的材料由 T-021（`submissions.md`）补齐。
 2. **主动推广前置**：demo GIF / 录屏（所有社区帖都需要，见第 4 节）、真实使用案例与数字。
-3. **官方目录通过后（约 3 周，未确认）**：文案可以写「已上架 Anthropic 官方目录」，但不要写「在 Discover 里能搜到」；先在 r/ClaudeCode 每周 showcase 帖试水。
+3. **官方目录通过后（约 3 周，未确认）**：文案可以写「已上架 Anthropic 目录」（实际进的是社区 marketplace `claude-community`，不要写成「官方 marketplace」），但不要写「在 Discover 里能搜到」；先在 r/ClaudeCode 每周 showcase 帖试水。
 4. **之后集中一周发**：Show HN（美东工作日上午，首条评论自己写）、HelloGitHub / 阮一峰周刊（编辑周期长，尽早投）、V2EX、掘金、r/ClaudeAI、X 等，发前各自核实版规。
 
 几点：同一个项目不要在同一渠道反复发；及时回复评论；有了真实运行结果（截图 + 数字）后可以发第二轮。

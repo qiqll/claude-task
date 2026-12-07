@@ -224,7 +224,7 @@ Known limits: workers run serially, the weakened-test check can't catch loosened
 Backlog-driven task loop for Claude Code: a dispatcher sends each task to a fresh worker agent, re-runs tests, detects weakened tests, and shows progress in a side pane. Never pushes or runs on main.
 ```
 
-**HelloGitHub（在 521xueweihan/HelloGitHub 提自荐 issue）：**
+**HelloGitHub（在 https://hellogithub.com/periodical 右上「提交项目」，需登录；入口以 LAUNCH.md §6 为准）：**
 ```
 项目地址：https://github.com/qiqll/claude-task
 类别：其它（AI / 效率工具）
