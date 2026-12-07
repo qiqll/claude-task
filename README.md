@@ -24,11 +24,11 @@ Dump requirements into a backlog and walk away. A dispatcher hands each task to 
 
 **1. From assistant to team.** Your main session only does three things: listen, dispatch, accept. Implementation goes to a background worker with a fresh context, and review goes to `code-reviewer` / `security-analyst`. You talk to a project lead, not to an assistant too busy coding to listen.
 
-**2. Every request is a ticket, delivered to engineering standards.** A casual request becomes a ticket with an ID, a priority and acceptance criteria. It then goes through implementation, a review gate and a test run by the dispatcher itself, lands in "to verify", and is archived only after you confirm. Every step lives in plain Markdown in your repo, so it's traceable and diffable.
+**2. Every request is a ticket, delivered to engineering standards.** A casual request becomes a ticket with an ID, a priority and acceptance criteria. It then goes through implementation, a review gate and a test run by the dispatcher itself, lands in "to verify", and is archived after you confirm (or by the narrow rules [below](#to-verify-doesnt-pile-up)). Every step lives in plain Markdown in your repo, so it's traceable and diffable.
 
 **3. Fully async: fire and forget.** No more staying in sync with the agent, and no more waiting for one thing to finish before asking for the next. Speak up any time in the session, or run `qtask "…"` from any terminal; the current task isn't interrupted. Anything that needs your call goes to a decision queue, and everything else keeps moving with the most conservative choice.
 
-**4. Everything visible at a glance.** A side pane and a status line show what's running, what's done, what's left and what's waiting on you. Toasts fire when a task needs verification or a decision, or gets blocked. Completion rate, first-pass rate and median cycle time are included.
+**4. Everything visible at a glance.** A side pane and a status line show what's running, what's done, what's left and what's waiting on you. A system notification, with the `qtask` reply command, fires when a task needs verification or a decision, gets blocked, or the loop stops. Completion rate, first-pass rate and median cycle time are included, plus escalations, answer wait and rollback rate.
 
 <p align="center"><img src="docs/promo/assets/x-3-flow.png" alt="How it works: request, ticket, worker, review gate, dispatcher re-runs tests, to verify" width="820"></p>
 
@@ -40,6 +40,7 @@ Dump requirements into a backlog and walk away. A dispatcher hands each task to 
 - **Tells flaky tests from regressions.** A new failure is re-run on the delivery and on the starting commit (twice by default; `TASK_FLAKY_PROBE` in the `env` of `~/.claude/settings.json`, `0` turns it off). A test that flips is reported as flaky: not a failure, but the task waits for you instead of passing by default.
 - **The dispatcher doesn't write code.** While a loop runs, a plugin hook refuses the main session's edits to project files (the pool and run directories excepted), so the work goes to a worker and acceptance never means grading its own homework.
 - **Notices a stuck worker.** The heartbeat checks whether the worker is still writing output and still changing the repo. A worker that stalls is nudged once, then stopped and handled as a failure, instead of waiting for the 3-hour timeout.
+- **Doesn't invent work.** Issues a review turns up but the task doesn't fix are recorded as P3 "AI-derived, record only" and never dispatched until you raise their priority. The one exception is a security issue a reviewer rated High or Critical, which is queued no higher than its parent. A delivery that leaves any High / Critical finding unfixed is never closed without you.
 - **Keeps the dispatcher lean.** Heartbeats are checked by a script first, rare rules load on demand, and a dispatcher past `autoClear` (default 100k tokens) is compacted to a status digest between turns. See [below](#keeping-the-dispatchers-context-small).
 - **Asks first on high-risk choices.** Schema/migrations, auth/crypto, billing, data deletion, public APIs, deployment and dependencies: if there's more than one way to do it, it stops and lets you decide.
 - **Rolls back failures.** Failed changes are reverted and kept under `refs/auto-failed/*` for review. A task that fails twice is marked blocked.
@@ -101,7 +102,7 @@ Then update the task plugin from the `/plugin` menu (or run `claude plugin updat
 | `/task-dash [report [all]\|inline\|off\|on]` | Opens the side pane in fullscreen layout; otherwise prints a full snapshot into the conversation. `report all` lists every task; `off`/`on` hides or restores the status line |
 | `qtask "…"` | Sends a task or decision to a running loop from your own terminal (separate install, see below) |
 
-States: `To do → In progress → To verify → Done`, with side states `Blocked` / `Decision` / `Rejected`. A task's finished state is "to verify"; it's archived only after you confirm.
+States: `To do → In progress → To verify → Done`, with side states `Blocked` / `Decision` / `Rejected`. A task's finished state is "to verify"; it's archived after you confirm, apart from the cases below.
 
 ### "To verify" doesn't pile up
 
@@ -110,6 +111,7 @@ States: `To do → In progress → To verify → Done`, with side states `Blocke
 - **Evidence outside the repo**: when done depends on a shared staging, another repo or a deployed service, `/task:add` writes `外部验证：<what to check>` (external check) and `默认通过：否`. Re-running tests on the starting commit can't prove it, so you close it yourself, with the check listed first in "how to verify".
 - **Reject any time**: `qtask -d T-0NN "打回：…"` reopens a task even after it's archived. The archive records how each task was closed: by you, by auto acceptance, or by timeout; a loop delivery also records its starting commit, definition fingerprint, test verdict and the tail of the test output. The pane's "Auto-closed" tile counts tasks nobody looked at, and they're left out of the first-pass rate.
 - **Cheap to confirm**: every task in "to verify" has a "how to verify" note (≤3 steps, a command or URL first), shown in the pane card and in `/task:status`. To confirm in bulk, use `qtask --pass` (all), `qtask --pass --except T-x`, or `qtask -d T-1,T-2 通过`.
+- **Look first where it matters**: the expiry notice, `/task:status` and the pane's "to verify" filter list tasks with no sign of use and a user-visible change first, and tasks already built on by a later delivery (✓) last. Signs come from git only (a later task changed the same files, or a dependent or derived task was delivered). This changes the order, never whether a task closes.
 
 `/task:loop` needs a git repo (it records the starting SHA and accepts by commit). `/task:next` commits too, so it also needs one; only `/task:add` and `/task:status` work without git. Don't upgrade the plugin while a loop is running: skill paths include the version number, so an upgrade makes the running loop lose its scripts.
 

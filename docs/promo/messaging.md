@@ -5,6 +5,7 @@
 - 安装命令：`/plugin install task --marketplace qiqll/claude-task`
 - 仓库：https://github.com/qiqll/claude-task
 - 落地页：https://qiqll.github.io/claude-task/ （GitHub Pages，`main` 分支 `/docs` 目录）
+- 文案对齐版本：0.3.15（以 `plugins/task/.claude-plugin/plugin.json` 为准；发新版后按文末「能力覆盖清单」补齐各文件）
 
 ## 一句话
 
@@ -21,27 +22,37 @@
 - EN: Your main session only listens, dispatches and accepts. Implementation goes to a background worker with a fresh context; review goes to `code-reviewer` / `security-analyst`. You talk to a project lead, not to an assistant too busy coding to listen.
 
 ### 2. 需求即任务，按工程标准交付 / Every request is a ticket, delivered to engineering standards
-- 中：一句口语需求 → 规范任务（ID、优先级、验收标准）→ 实施 → 审查门禁 → 调度员亲自重跑测试 → 「待验证」→ 你确认后归档。每一步都落在仓库里的 Markdown 文件中，可追溯、可 diff。
-- EN: A casual request becomes a ticket (ID, priority, acceptance criteria) → implementation → review gate → the dispatcher re-runs the tests itself → "awaiting verification" → archived only after you confirm. Every step lives in plain Markdown in your repo — traceable and diffable.
+- 中：一句口语需求 → 规范任务（ID、优先级、验收标准）→ 实施 → 审查门禁 → 调度员亲自重跑测试 → 「待验证」→ 你确认后归档。每一步都落在仓库里的 Markdown 文件中，可追溯、可 diff。待验证不会越积越多：每条都带「怎么验」（≤3 步，优先一条命令），可以 `qtask --pass` 批量确认；只改测试、或你录入时标了自动验收的小任务，机器验收通过就直接关闭；放满 7 天没人打回的默认通过（提前一天通知，可改天数或关闭）。
+- EN: A casual request becomes a ticket (ID, priority, acceptance criteria) → implementation → review gate → the dispatcher re-runs the tests itself → "awaiting verification" → archived after you confirm. Every step lives in plain Markdown in your repo — traceable and diffable. The queue doesn't pile up: each task comes with "how to verify" (≤3 steps, a command first) and `qtask --pass` confirms in bulk; a task that only touched tests, or a small one you tagged for auto acceptance, closes once the machine checks pass; one left 7 days with no rejection passes by default (announced a day ahead, configurable, can be turned off).
 
 ### 3. 全异步：想到就丢 / Fully async: fire and forget
 - 中：不用再和 agent 同频，不用等它做完一件才提下一件。随时在会话里插话，或在任意终端 `qtask "描述"` 投递；当前任务不受打扰。需要你拍板的挂进「待决策」，其余按最保守的做法继续推进。
 - EN: No more waiting for one thing to finish before asking for the next. Speak up any time, or `qtask "…"` from any terminal — the current task is never interrupted. Anything that needs your call goes to a decision queue; everything else keeps moving with the most conservative choice.
 
 ### 4. 进度一目了然 / Everything visible at a glance
-- 中：右侧面板 + 输入框下方状态行实时显示：正在做什么、做完了什么、还剩什么、等你决定什么；任务进入待验证 / 待决策 / 阻塞时弹提醒。完成率、一次通过率、中位周期一并给出。
-- EN: A side pane and a status line show what's running, what's done, what's left and what's waiting on you; toasts fire when a task needs verification or a decision, or gets blocked. Completion rate, first-pass rate and median cycle time included.
+- 中：右侧面板 + 输入框下方状态行实时显示：正在做什么、做完了什么、还剩什么、等你决定什么；任务进入待验证 / 待决策 / 阻塞或循环停机时发系统通知，附 `qtask` 回复命令。完成率、一次通过率、中位周期，以及人工介入、决策等待、回滚率一并给出；`/task:status T-0NN` 串起单个任务的完整时间线。
+- EN: A side pane and a status line show what's running, what's done, what's left and what's waiting on you; a system notification, with the `qtask` reply command, fires when a task needs verification or a decision, gets blocked, or the loop stops. Completion rate, first-pass rate and median cycle time included, plus escalations, answer wait and rollback rate; `/task:status T-0NN` shows one task's whole timeline.
 
 ### 护城河：敢放手的护栏 / Guardrails that let you walk away
 - 中：
   - 不信 worker 自述：调度员亲自重跑测试才算完成。
   - 防作弊：自动检测测试被改弱（删用例、加 skip、断言变少）。
+  - 冻结「做完」的标准：派发时给任务定义算指纹，验收前被改过就恢复原样、挂待决策。
+  - 分得清 flaky 和回归：新失败在交付版本和开工版本上各重跑，时红时绿的判 flaky，不算失败也不默认通过。
+  - 调度员不自己写代码：循环期间插件钩子拒绝主会话改项目文件，验收不是自己批自己的作业。
+  - 发现卡住的 worker：心跳看门狗发现停滞先提醒一次，仍不动就停掉按失败处理。
+  - 不自己找活干：审查顺带发现的问题只录成 P3「只录不做」，你提了优先级才做；唯一例外是审查定为 High / Critical 的安全问题。
   - 高风险领域（schema/迁移、认证/加密、计费、删数据、对外 API、部署、依赖）有多种做法时停下来问你。
   - 失败自动回滚，并保留 `refs/auto-failed/*` 供你复盘；失败两次转阻塞。
   - 不在 main/master 上跑，从不 push；`STOP` 文件、任务数 / 时长预算、连续无进展三重停机。
 - EN:
   - Never trusts the worker's word: the dispatcher re-runs the tests itself.
   - Catches cheating: detects weakened tests (deleted cases, new skips, fewer assertions).
+  - Freezes what "done" means: the task definition is fingerprinted at dispatch; if it changes before acceptance, the original comes back and the task waits for your decision.
+  - Tells flaky tests from regressions: a new failure is re-run on the delivery and the starting commit; a test that flips is reported as flaky, neither a failure nor a default pass.
+  - The dispatcher doesn't write code: while a loop runs, a plugin hook refuses the main session's edits to project files, so acceptance never means grading its own homework.
+  - Notices a stuck worker: the heartbeat watchdog nudges a stalled worker once, then stops it and handles it as a failure.
+  - Doesn't invent work: issues the review turns up are recorded as P3 "record only" until you raise them; the one exception is a security issue a reviewer rated High or Critical.
   - Stops and asks on high-risk choices: schema/migrations, auth/crypto, billing, data deletion, public APIs, deployment, dependencies.
   - Failed attempts are rolled back and kept under `refs/auto-failed/*` for review; two failures → blocked.
   - Never runs on main/master, never pushes; stops on a `STOP` file, task/time budgets, or three rounds without progress.
@@ -49,7 +60,9 @@
 ## 诚实边界（文案不要越过）
 
 - worker 一次只跑一个（串行），不要宣传「并行团队」。
-- 完成态是「待验证」，最终确认在人；不要说「全自动上线」。
+- 完成态是「待验证」，默认由人确认；不要说「全自动上线」「无需人工验收」。不经人看就关闭的只有三种，提到时要带上条件：只改了测试的（机器验收全过）、录入时标了自动验收的 P2 / P3 小任务（验收能完全用命令判定、无用户可感知变化）、待验证满 7 天没人打回的（提前一天通知；高风险改动、改了测试、flaky、外部验证、`默认通过：否` 的不会默认通过）。
+- 证据在仓库之外的（staging、另一个仓库、已部署服务），重跑测试证明不了，只能由人核对后关闭；不要说「什么都能自动验收」。
+- 防改弱检测只认删用例、加 skip、断言变少，放宽断言抓不到；不要说「杜绝作弊」。
 - 右侧停靠面板需要全屏布局（`CLAUDE_CODE_NO_FLICKER=1`）且终端 ≥110 列，否则输出文字快照。
 - `/task:loop` 需要 git 仓库与非 main 分支。
 
@@ -59,3 +72,27 @@
 
 - 中：下班前把一周攒下的 10 条需求丢进去，`/task:loop`，第二天早上看到 7 条「待验证」、2 条「待决策」、1 条阻塞说明。
 - EN: Before logging off, dump the week's ten requests and run `/task:loop`. Next morning: seven tasks awaiting verification, two decisions waiting for you, one blocker explained.
+
+## 能力覆盖清单（0.3.1 之后的用户可见能力）
+
+发新版后在这里加一行，再补齐各文件。✓ 已写；— 有意不写（细节或篇幅不够，以 README / CHANGELOG 为准）。README 指中英两版，两版内容逐条对齐。
+
+| 能力 | 版本 | README | 落地页 | posts.md | 本文 |
+|---|---|---|---|---|---|
+| 面板显示子代理 / 会话执行中，窄面板排版 | 0.3.2–0.3.7 | ✓ | — | — | — |
+| 卡住的 worker：心跳看门狗 | 0.3.8 | ✓ | ✓ | ✓ V2EX / Reddit | ✓ |
+| 调度员禁写 hook | 0.3.9 | ✓ | ✓ | ✓ V2EX / Reddit | ✓ |
+| 系统通知（附 qtask 回复命令，可关可换渠道） | 0.3.9 | ✓ | ✓ | ✓ V2EX | ✓ |
+| `/task:status T-0NN` 单任务时间线 | 0.3.10 | ✓ | — | — | ✓ |
+| 人工介入 / 决策等待 / 回滚率指标 | 0.3.10 | ✓ | ✓ | — | ✓ |
+| 自动验收（只改测试 / 标了自动验收的 P2、P3） | 0.3.12 | ✓ | ✓ | ✓ Reddit | ✓ |
+| 待验证超时默认通过（提前通知、可改可关、有排除项） | 0.3.12 | ✓ | ✓ | ✓ Reddit | ✓ |
+| 「怎么验」、`qtask --pass` 批量确认、已归档可打回 | 0.3.12 | ✓ | ✓ | ✓ V2EX / Reddit | ✓ |
+| 待验证迹象排序（先看最该看的） | 0.3.12 | ✓ | ✓ | — | — |
+| 衍生任务只录不做（安全 High / Critical 例外） | 0.3.13 | ✓ | ✓ | — | ✓ |
+| 调度员精简：tick 脚本心跳、规则按需读、autoClear | 0.3.14 | ✓ | — | — | — |
+| flaky 与回归区分 | 0.3.15 | ✓ | ✓ | ✓ V2EX / X / Reddit / HN | ✓ |
+| 冻结任务定义（指纹，被改恢复并挂待决策） | 0.3.15 | ✓ | ✓ | ✓ V2EX / X / HN | ✓ |
+| 外部验证（仓库外证据，只能人工关闭） | 0.3.15 | ✓ | ✓ | ✓ HN | ✓（诚实边界） |
+| 验收证据写进归档记录 | 0.3.15 | ✓ | — | — | — |
+| `TEST_CMD` 的 `cd` 越出项目判 `UNVERIFIABLE` | 0.3.15 | — | — | — | — |
