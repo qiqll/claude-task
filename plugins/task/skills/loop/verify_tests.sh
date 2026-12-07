@@ -20,24 +20,28 @@
 #   [evidence_file]：把交付运行输出最后 15 行、TIME 行与 VERDICT 行写进该文件（验收证据，见 /task:loop C4）。
 #   跑过测试的结论前一行是 TIME: total=<s>s run=<s>s base=<s>s rerun=<s>s（本脚本总耗时、交付运行、基线、重跑），供统计测试占任务的时间。
 #   绿基线缓存：交付运行 PASS、且跑之前工作区干净（backlog / dev-plan / dev-progress 除外）时，把「代码指纹 + 命令」记进
-#   .claude/auto/green（该目录存在才记；24 小时过期；指纹 = HEAD 的完整文件树去掉这三个文件，调度员的 docs 提交不改变它）。
+#   .claude/auto/green（该目录存在才记；指纹 = HEAD 的完整文件树去掉这三个文件，调度员的 docs 提交不改变它）。
 #   用法：verify_tests.sh --green → 输出此刻代码上已验证全绿的命令，每行一条；工作区不干净或没有就不输出。
-#     /task:loop 派发时把它交给 worker，worker 据此跳过开工基线（/task:auto Step 1.4）。只有本脚本写，worker 写不了。
+#     只认本次 /task:loop 启动（.claude/auto/session 的 run_started）之后、且 12 小时内记的；含 # 的命令不输出。
+#     /task:loop 派发时把它交给 worker，worker 据此跳过开工基线（/task:auto Step 1.4）。调度员验收不读它：
+#     worker 也能写这个文件，所以它只用来跳过参考性的开工基线。
 # 兼容 macOS（无 timeout 命令，用 perl alarm）。
 set -uo pipefail
 
-GREEN_TTL=86400
+GREEN_TTL=43200
 green_fp() {  # 代码指纹：HEAD 的文件树（路径 + blob），去掉调度员 docs 提交会改的三个文件
   git ls-tree -r HEAD | grep -vE $'\t\\.claude/(backlog|dev-plan|dev-progress)\\.md$' | git hash-object --stdin
 }
-green_clean() {  # 工作区（含未跟踪、不含已忽略）除这三个文件外没有改动，HEAD 就是实际跑测试的代码
-  [[ -z "$(git status --porcelain -- . ':(exclude).claude/backlog.md' ':(exclude).claude/dev-plan.md' ':(exclude).claude/dev-progress.md')" ]]
+green_clean() {  # 工作区（含未跟踪、不含已忽略）除这三个文件外没有改动，HEAD 就是实际跑测试的代码；口径写死，不受用户的 status / 子模块配置影响
+  [[ -z "$(git --no-optional-locks status --porcelain --untracked-files=all --ignore-submodules=none -- . ':(exclude).claude/backlog.md' ':(exclude).claude/dev-plan.md' ':(exclude).claude/dev-progress.md')" ]]
 }
 if [[ "${1:-}" == "--green" ]]; then
   cd "$(git rev-parse --show-toplevel)" || exit 2
   [[ -f .claude/auto/green ]] && green_clean || exit 0
   fp="$(green_fp)"; now=$(date +%s)
-  awk -F '\t' -v fp="$fp" -v now="$now" -v ttl="$GREEN_TTL" '$2 == fp && now - $1 <= ttl { print $3 }' .claude/auto/green | sort -u
+  rs="$(sed -n 's/^run_started=\([0-9][0-9]*\)$/\1/p' .claude/auto/session 2>/dev/null | head -n 1)"
+  awk -F '\t' -v fp="$fp" -v now="$now" -v ttl="$GREEN_TTL" -v rs="${rs:-0}" \
+    '$2 == fp && now - $1 <= ttl && $1 + 0 >= rs + 0 && $3 !~ /#/ { print $3 }' .claude/auto/green | sort -u
   exit 0
 fi
 
@@ -136,12 +140,13 @@ gfp=""; [[ -d .claude/auto ]] && green_clean && gfp="$(green_fp)"   # 跑之前�
 out="$tmpd/out"; t0=$SECONDS; run "$root" "$out"; rc=$?; t_del=$((SECONDS - t0)); t_run=$t_del
 tail15="$(tail -n 15 "$out")"; printf '%s\n' "$tail15"
 if [[ $rc -eq 0 ]]; then
-  # 跑的过程中 HEAD 没变才记；命令含制表符 / 换行就不记（存储格式按 \t 分列、一行一条）
-  if [[ -n "$gfp" && "$gfp" == "$(green_fp)" && "$cmd" != *$'\t'* && "$cmd" != *$'\n'* ]] && (( ! outside )); then
-    now=$(date +%s); g=.claude/auto/green
+  # 跑的过程中 HEAD 没变、已跟踪文件没被改才记（测试自己落下的未跟踪文件不管）；命令含制表符 / 换行就不记（按 \t 分列、一行一条）
+  if [[ -n "$gfp" && "$gfp" == "$(green_fp)" && "$cmd" != *$'\t'* && "$cmd" != *$'\n'* ]] && (( ! outside )) &&
+     git diff --quiet HEAD -- . ':(exclude).claude/backlog.md' ':(exclude).claude/dev-plan.md' ':(exclude).claude/dev-progress.md'; then
+    now=$(date +%s); g=.claude/auto/green; gt="$(mktemp "$g.XXXXXX")" || gt=""
     # 命令经 ENVIRON 传给 awk：-v 会把反斜杠当转义，比不上原文
     { [[ -f "$g" ]] && GCMD="$cmd" awk -F '\t' -v fp="$gfp" -v now="$now" -v ttl="$GREEN_TTL" '$2 == fp && now - $1 <= ttl && $3 != ENVIRON["GCMD"]' "$g"
-      printf '%s\t%s\t%s\n' "$now" "$gfp" "$cmd"; } >"$g.tmp" && mv "$g.tmp" "$g"
+      printf '%s\t%s\t%s\n' "$now" "$gfp" "$cmd"; } >"$gt" && mv "$gt" "$g"
   fi
   verdict 0 "PASS"
 fi
