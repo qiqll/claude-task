@@ -51,7 +51,7 @@
 | ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
 |----|------|------|------|------|------|
 | T-020 | 按 2026-12-03 渠道核实调研更新 `docs/promo/LAUNCH.md` §6 收录 / 推广渠道表（提交方式、门槛、核实状态、日期） | 推广 | 待验证 | — | 输入：`docs/promo/channels-research-2026-12-03.md`（已落盘）。注意旧表中「上架后进 Discover」不成立、claude-plugins.dev 疑似下线、awesome-claude-code 门槛为 14 天或 100 star。验收：§6 每个渠道有具体 URL、门槛、核实状态和核实日期，与调研文件一致（AI 拟，可改） · 自动交付（2026-12-07）：commits 0c587b9 7548cd6；验收：调度员重跑 `bash tests/launch_channels_test.sh` PASS（ALL OK）；假设：调研只给名称的渠道（ccplugins、quemsah、composio、davila7 仓库及 Reddit、V2EX、即刻、掘金、小红书、X、开源中国、Gitee）按名称补了地址、核实状态照抄调研未升级、合并行拆成每渠道一行、§6 拆为 6.1 被动收录 / 6.2 主动推广 / 6.3 节奏（详细排期留给 T-022） · 待验证起：2026-12-07 · 怎么验：跑 `bash tests/launch_channels_test.sh` 末行 ALL OK → 打开 docs/promo/LAUNCH.md 第 6 节对照 docs/promo/channels-research-2026-12-03.md 抽查几行 URL、门槛、核实状态 → 确认不再出现「上架后进 Discover」和「claude-plugins.dev 自动抓取」 |
-| T-021 | 为各收录渠道准备可直接粘贴的提交材料 `docs/promo/submissions.md`（官方目录表单、claudemarketplaces.com、awesome-claude-code 表单、composio-community/awesome-claude-plugins PR、HelloGitHub、阮一峰周刊、Console.dev、DevHunt 等） | 推广 | 进行中 | T-020 | 迁移并更新 posts.md 末尾「提交到列表」一节。验收：T-020 表中每个被动收录渠道都有一节，字段名与渠道表单一致，描述用 0.3.13 口径（AI 拟，可改） |
+| T-021 | 为各收录渠道准备可直接粘贴的提交材料 `docs/promo/submissions.md`（官方目录表单、claudemarketplaces.com、awesome-claude-code 表单、composio-community/awesome-claude-plugins PR、HelloGitHub、阮一峰周刊、Console.dev、DevHunt 等） | 推广 | 待验证 | T-020 | 迁移并更新 posts.md 末尾「提交到列表」一节。验收：T-020 表中每个被动收录渠道都有一节，字段名与渠道表单一致，描述用 0.3.13 口径（AI 拟，可改） · 自动交付（2026-12-07）：commits 7d24b4d 9fdbea7；验收：调度员重跑 `bash tests/submissions_test.sh` PASS（ALL OK），另追加跑同目录三脚本全过（launch_channels_test ALL OK、demo_sandbox_test all passed、verify_tests_xdist all passed）；假设：描述口径改用 0.3.15（plugin.json 当前版本，messaging.md / posts.md 已对齐，backlog 的 0.3.13 是录入时版本）、字段名 2026-12-07 用 curl 重读各表单核对、DevHunt 表单脚本渲染读不到字段标「未核实」、awesome-claude-code 下拉框无 Plugins 故 Category 改 Agent Orchestration > SDLC、composio 只记录已开的 PR #901 不重复提交、davila7 写明暂不提交（只收单个组件）、主动推广四个渠道也各写一节、发现 plugins/task/ 缺 README 会被官方 Validate 拦下（已录 T-032） · 待验证起：2026-12-07 · 怎么验：跑 `bash tests/submissions_test.sh` 末行 ALL OK → 打开 `docs/promo/submissions.md` 对照 awesome-claude-code 表单（hesreallyhim/awesome-claude-code issues/new?template=recommend-resource.yml）看字段一一对应 → 提交官方目录前先读「Anthropic 官方插件目录」一节的「提交前必须先处理」 |
 
 ## P2 — 增强 / 技术债
 
@@ -71,7 +71,8 @@
 |----|------|------|------|------|------|
 | T-029 | 分层回归：单任务只跑受影响测试（pytest-testmon / vitest related / jest --findRelatedTests / go 改动包），每 N 个任务或循环空闲 / 停机前跑一次全量，红了只用失败用例 bisect 定位任务并 revert 挂待决策 | 验收 | 待开始 | T-026 | 只录不做：等 T-026 的数据证明测试耗时确是瓶颈再提级。代价：自动验收要等批次全量绿才关、revert 冲突要处理（AI 拟，可改） |
 | T-030 | 测试超时被杀后 xdist worker 子进程可能残留：verify_tests.sh 把测试放进独立进程组，超时整组 kill | 验收 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：衍生自 T-028（第 1 层，review L4）；衍生层级：1；验收：临时仓库跑一个会超时且起子进程的命令，超时后无残留进程（AI 拟，可改） |
-| T-031 | posts.md 两处未核实的旧说法要标注或核实：V2EX「Claude Code 节点」、DevHunt「Category: Plugins」 | 推广 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：衍生自 T-020（第 1 层，review L4）；衍生层级：1；DevHunt 一处可能随 T-021 迁移提交文字一并处理；验收：两处要么按核实结果改写、要么标「未核实」（AI 拟，可改） |
+| T-031 | posts.md 两处未核实的旧说法要标注或核实：V2EX「Claude Code 节点」、DevHunt「Category: Plugins」 | 推广 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：衍生自 T-020（第 1 层，review L4）；衍生层级：1；DevHunt 一处可能随 T-021 迁移提交文字一并处理（2026-12-07：T-021 已标「未核实」，仅 V2EX 一处待办）；验收：两处要么按核实结果改写、要么标「未核实」（AI 拟，可改） |
+| T-032 | `plugins/task/` 补一份 ≥40 词 README，写明会运行 osascript / notify-send / 自定义 `TASK_NOTIFY_CMD` 发通知 | 插件 | 待开始 | — | AI 衍生 P3，只录不做 · 来源：同类缺陷（T-021 核对官方目录 pre-submission-checklist 时发现）；衍生层级：1；不补 README 会被官方目录 Validate 以 README missing 拦下，H-004 提交前需要；验收：`plugins/task/README.md` 存在且 ≥40 词、写明三类外发通知方式（AI 拟，可改） |
 
 ---
 
@@ -94,7 +95,7 @@
 | H-001 | 用全屏布局（`CLAUDE_CODE_NO_FLICKER=1 claude`，终端 ≥110 列）重开会话，`/task-dash` 确认面板停靠在右侧 | T-001 | 已解决（2026-11-16 需求方确认右侧停靠正常） |
 | H-002 | 用 T-019 的脚本录制 demo GIF（≤5MB）提交到 `docs/assets/demo.gif`，取消 README 两版顶部注释 | H-005（前置：T-019） | 待处理 |
 | H-003 | 推送 tag v0.3.13 并发布 Release | — | 已解决（2026-12-03 AI 经需求方授权代为发布） |
-| H-004 | 按 T-021 材料提交被动收录渠道：Anthropic 官方目录（付费账号）、claudemarketplaces.com（先搜是否已收录）、awesome-claude-code Issue 表单（须真人、只试一次）（composio-community PR 已由 AI 提交：https://github.com/composio-community/awesome-claude-plugins/pull/901 ，该仓库 691 个 PR 未合，收录概率低） | —（前置：T-021） | 待处理 |
+| H-004 | 按 T-021 材料提交被动收录渠道：Anthropic 官方目录（付费账号）、claudemarketplaces.com（先搜是否已收录）、awesome-claude-code Issue 表单（须真人、只试一次）（composio-community PR 已由 AI 提交：https://github.com/composio-community/awesome-claude-plugins/pull/901 ，该仓库 691 个 PR 未合，收录概率低）材料见 `docs/promo/submissions.md`；官方目录需付费账号，且提交前要先补 `plugins/task/README.md`（T-032），否则 Validate 报 README missing | —（前置：T-021、T-032） | 待处理 |
 | H-005 | 按 T-022 排期在各渠道发帖 / 投稿，并记录数据 | —（前置：T-018、T-022、H-002） | 待处理 |
 
 ---
@@ -102,5 +103,5 @@
 ## ID 分配规则
 
 - 格式 `T-NNN`，三位数字，全局递增，**永不复用**（即使任务取消）
-- 下一个可用 ID：**T-032**（AI 录入后须更新此行）
+- 下一个可用 ID：**T-033**（AI 录入后须更新此行）
 - 人工阻塞事项用 `H-NNN`，下一个可用：**H-006**
