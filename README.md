@@ -235,6 +235,7 @@ Then change `/task-add`, `/task-next`, `/task-loop`, `/task-status` in your proj
 claude plugin validate plugins/task
 claude plugin test plugins/task
 bash tests/verify_tests_xdist.sh     # verify_tests.sh parsing of pytest-xdist output
+bash tests/demo_sandbox_test.sh     # demo GIF tooling (docs/promo/demo)
 claude --plugin-dir plugins/task     # load from source
 ```
 
