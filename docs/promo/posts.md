@@ -4,7 +4,7 @@
 
 - 链接统一用落地页 https://qiqll.github.io/claude-task/ （想统计来源可以加 `?ref=v2ex` 这类参数）。
 - 面板图是插件**真实渲染的输出**，但用的是演示任务池（图上已标注）。等你自己跑过一晚，可以把图换成真实截图，文案里加一句真实结果，效果更好。
-- 帖子里的「这个插件是用它自己开发的」是真实的：从 T-001 起的每个任务都经过任务池和审查门禁（已归档的见仓库 `.claude/dev-progress.md`，其余在 `.claude/backlog.md`）。
+- 帖子里的「这个插件是用它自己开发的」是真实的：从 T-001 起的需求任务都经过任务池和审查门禁（已归档的见仓库 `.claude/dev-progress.md`，其余在 `.claude/backlog.md`）；版本发布类改动是直接提交的，不要写成「每个改动」。
 - 文案对齐到 0.3.15，口径边界见 messaging.md「诚实边界」：尤其不要写「不经你确认绝不归档」，自动验收与超时默认通过要带条件说。
 
 | 文件 | 尺寸 | 用途 |
@@ -37,7 +37,7 @@
 所以我做了 claude-task，把 agent 从「助理」变成「交付团队」：
 
 1. 主会话只当项目经理：听你说、派活、验收。具体实现交给全新上下文的后台 worker，审查交给 code-reviewer / security-analyst 子 agent。
-2. 每个需求都是一张工单：口语需求自动变成带 ID、优先级、验收标准的任务，经过实施 → 审查门禁 → 调度员重跑测试 → 「待验证」，你确认后归档。每条待验证都带「怎么验」（≤3 步），可以 `qtask --pass` 批量确认。全部记录在仓库里的 Markdown 中，可以直接 diff。
+2. 每个需求都是一张工单：口语需求自动变成带 ID、优先级、验收标准的任务，经过实施 → 审查门禁 → 调度员重跑测试 → 「待验证」，你确认后归档（只改测试的、标了免验的、满 7 天无人打回的除外）。每条待验证都带「怎么验」（≤3 步），可以 `qtask --pass` 批量确认。全部记录在仓库里的 Markdown 中，可以直接 diff。
 3. 全异步：想到就丢，在会话里插话或在任意终端 `qtask "描述"`，正在做的任务不受打扰。需要拍板的进「待决策」，其余按最保守的做法继续。
 4. 进度一目了然：右侧面板和状态行实时显示在做什么、做完什么、还剩什么、等你决定什么；需要你处理时发系统通知。
 
@@ -46,13 +46,13 @@
 - 自动检测测试被改弱（删用例、加 skip、断言变少）；
 - 派发时冻结验收标准，中途被改会恢复原样并停下来问；
 - 新失败在交付版本和开工版本上各重跑，分得清 flaky 和真回归；
-- 循环期间调度员被钩子禁止改项目代码，验收不会自己批自己的作业；
+- 循环期间钩子拦截调度员改项目文件，活只交给 worker 做；
 - worker 卡住会被看门狗发现，提醒一次仍不动就停掉；
 - schema、认证、计费、删数据、对外 API、部署、依赖这类改动，有多种做法就停下来问；
 - 失败自动回滚，保留 refs/auto-failed/* 供复盘；
 - 不在 main 上跑，从不 push。
 
-这个插件本身就是用它自己开发的：从第一个任务起，每个改动都走了任务池和审查门禁。
+这个插件本身也用它开发：T-001 起的需求都走任务池和审查门禁（见仓库 `.claude/`），版本发布类改动直接提交。
 
 安装（在 Claude Code 输入框里）：
 /plugin install task --marketplace qiqll/claude-task
@@ -180,12 +180,12 @@ I made a Claude Code plugin that works through a backlog while you're away, and 
 I got tired of babysitting Claude Code one request at a time, so I built claude-task.
 
 - Add requests in plain language (`/task:add …`, or `qtask "…"` from any terminal). Each becomes a ticket with an ID, a priority and acceptance criteria.
-- `/task:loop` turns your session into a dispatcher. It sends each task to a fresh background worker, runs a review gate, **re-runs the tests itself**, and checks that tests weren't weakened. A new failure is re-run on the starting commit too, so flaky tests aren't counted as regressions. While the loop runs, a hook stops the dispatcher from editing project files, so it never grades its own work.
-- Finished tasks land in "to verify" with a ≤3-step "how to verify" note, and you confirm them (in bulk if you like). The exceptions are narrow: a task that only touched tests or that you tagged for auto acceptance closes when the machine checks pass, and one left 7 days with no rejection passes by default after a notice (configurable, can be turned off; never for high-risk changes or flaky tests).
+- `/task:loop` turns your session into a dispatcher. It sends each task to a fresh background worker, runs a review gate, **re-runs the tests itself**, and checks that tests weren't weakened. A new failure is re-run on the starting commit too, so flaky tests aren't counted as regressions. While the loop runs, a hook refuses the dispatcher's file edits, so the work goes to the worker.
+- Finished tasks land in "to verify" with a ≤3-step "how to verify" note, and you confirm them (in bulk if you like). The exceptions are narrow: a task that only touched tests, or a small one tagged for auto acceptance when it was added, closes when the machine checks pass, and one left 7 days with no rejection passes by default after a notice (configurable, can be turned off; never for high-risk changes or flaky tests).
 - Risky choices (migrations, auth, billing, deletes, public APIs, deploy, deps) go to a decision queue. Failed attempts are rolled back and kept under `refs/auto-failed/*`. A stalled worker is nudged, then stopped. It never runs on main and never pushes.
 - A side pane and status line show progress live (screenshot uses a demo task pool).
 
-I built the plugin with itself, so every change went through the same backlog and review gate.
+I built the plugin with itself: every task went through the same backlog and review gate.
 
 Install: `/plugin install task --marketplace qiqll/claude-task`
 Repo: https://github.com/qiqll/claude-task. Feedback welcome, especially on the guardrails and where they fall short.
