@@ -20,4 +20,4 @@
 - **`ACT watchdog-stop`**（已催促，距今 ≥ 宽限时间仍是 `IDLE` / `SPIN`）→ TaskStop 该 worker，按 `FAILED（停滞：<脚本输出>）` 进 C。
 - **`ACT watchdog-error`**（退出码 2）→ `run.log` 追加 `<时间> | T-0NN | WATCHDOG | 检测失败：<原因> | 等超时兜底`，`<原因>` 原样照抄 tick.sh 输出里「检测失败：」之后的内容（tick.sh 靠这行判断同一任务同一原因已记过，只记一次）。然后静默，等硬超时兜底（backlog 的 `workerTimeout`，缺省 3 小时）。
 
-两个时限在 backlog 头部配置，单位分钟、1–1440 的整数：`**watchdogGrace：** 40`、`**workerTimeout：** 180`。缺行或写法不认（字母、0、小数、`2h`、「3 小时」等）一律按缺省；`bash $SK/worker_progress.sh --limits` 输出当前生效的秒数，不认的键列在 `bad=`。
+两个时限在 backlog 头部配置，单位分钟、1–1440 的整数：`**watchdogGrace：** 40`、`**workerTimeout：** 180`。缺行或写法不认（字母、0、小数、`2h`、「3 小时」等）一律按缺省；只认 backlog 第一条 `---` 之前的头部，同一个键写了多行取第一行。`bash $SK/worker_progress.sh --limits` 输出当前生效的秒数，不认的键列在 `bad=`。两个时限都在到期后的下一次心跳才生效（心跳每 20 分钟一次），所以实际会晚到最多 20 分钟。

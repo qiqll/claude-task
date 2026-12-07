@@ -26,6 +26,8 @@ const PRIORITY_RANK: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 }
 const DAY_MS = 24 * 60 * 60 * 1000
 /** No current/run.log activity for this long while the loop claims to run → the dispatcher likely died. */
 export const STALE_MS = 3 * 60 * 60 * 1000
+/** Past a hard timeout above STALE_MS, how long the next heartbeat may take to act on it (beats every 20 minutes). */
+const TIMEOUT_SLACK_MS = 30 * 60 * 1000
 
 /**
  * Splits one markdown table row into trimmed cells; `|` inside backticks or escaped stays.
@@ -139,6 +141,22 @@ export const DEFAULT_VERIFY_TIMEOUT_DAYS = 7
 export function verifyTimeoutOf(md: string): number {
   const m = /待验证超时[：:]\s*\**\s*(\d+)/.exec(md)
   return m ? Number(m[1]) : DEFAULT_VERIFY_TIMEOUT_DAYS
+}
+
+/** Hard timeout of a worker in minutes when backlog.md states none (tick.sh `ACT timeout`). */
+export const DEFAULT_WORKER_TIMEOUT_MIN = 180
+
+/**
+ * `**workerTimeout：** 180` in the backlog header (before the first `---`), in ms; same rules as
+ * `worker_progress.sh --limits`: 1–1440 whole minutes, optionally `分钟` / `min` and a bracketed note, else the default.
+ */
+export function workerTimeoutMsOf(md: string): number {
+  const cut = /^---[ \t]*$/m.exec(md)
+  const line = /^\*\*workerTimeout(?:\*\*)?[ \t]*[：:](.*)$/im.exec(cut ? md.slice(0, cut.index) : md)
+  const v = (line?.[1] ?? '').replace(/\u3000/g, ' ').replace(/^[ \t]*(?:\*\*)?[ \t]*/, '').trimEnd().toLowerCase()
+  const m = /^(\d{1,5})\s*(?:分钟|minutes|minute|mins|min|m)?\s*(?:[（(].*)?$/.exec(v)
+  const n = m ? Number(m[1]) : 0
+  return (n >= 1 && n <= 1440 ? n : DEFAULT_WORKER_TIMEOUT_MIN) * 60_000
 }
 
 /** Marks that keep a 待验证 task from passing by default (VERIFY.md §3.2). */
@@ -536,11 +554,14 @@ export function loopStatusOf(
   events: LogEvent[],
   hasStopFile: boolean,
   now: number,
+  workerTimeoutMs = DEFAULT_WORKER_TIMEOUT_MIN * 60_000,
 ): LoopStatus {
   if (!initialized) return 'uninitialized'
   if (current?.phase === 'halted') return 'halted'
   const lastAt = Math.max(current?.started ?? 0, events.at(-1)?.at ?? 0)
-  const quiet = lastAt > 0 && now - lastAt > STALE_MS
+  // A healthy worker logs nothing until it reports: with a hard timeout configured above 3 hours, silence lasts that long.
+  const staleMs = current && workerTimeoutMs > STALE_MS ? workerTimeoutMs + TIMEOUT_SLACK_MS : STALE_MS
+  const quiet = lastAt > 0 && now - lastAt > staleMs
   const overBudget =
     session?.runStarted != null && session.hours != null && now - session.runStarted > session.hours * 3600_000 + STALE_MS
   if (current) return quiet || overBudget ? 'stale' : 'running'
@@ -588,7 +609,7 @@ export function buildSnapshot(root: string | null, files: PoolFiles, now: number
     root,
     initialized,
     readAt: now,
-    loop: loopStatusOf(initialized, current, session, events, files.hasStopFile, now),
+    loop: loopStatusOf(initialized, current, session, events, files.hasStopFile, now, workerTimeoutMsOf(files.backlog ?? '')),
     stopRequested: files.hasStopFile,
     current,
     currentTitle: current ? (tasks.find(t => t.id === current.task)?.title ?? '') : '',

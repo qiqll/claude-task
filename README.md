@@ -203,7 +203,7 @@ To pin a language, set the task plugin's `language` to `zh` or `en` in `/config`
 | Escalations | runs in run.log that ended in 待决策 / 阻塞, plus rejections (`REJECTED` lines; for a task with none, from an older log, its `打回` redeliveries plus one while it is in 打回 after a delivery). Only worker runs and answers merged by the loop count |
 | Answer wait | median time from a run ending in 待决策 to its answer (the task's next `DECIDED` line, or with none its next `DISPATCH`, queueing included); unanswered ones are not counted |
 | Rollbacks | `ROLLBACK` lines (FAILED runs actually reset to their start, kept as `refs/auto-failed/*`; one left in place does not count) / all ended runs |
-| Possibly interrupted | the loop is running or waiting but has had no activity for 3 hours, or is more than 3 hours past its time budget |
+| Possibly interrupted | the loop is running or waiting but has had no activity for 3 hours (while a worker runs with `workerTimeout` above that: the timeout plus 30 minutes), or is more than 3 hours past its time budget |
 
 ## Files
 

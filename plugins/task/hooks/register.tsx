@@ -16,6 +16,7 @@ import {
   duration,
   isOpenHumanBlock,
   loopStatusOf,
+  workerTimeoutMsOf,
   noteClauses,
   VERIFY_CLAUSE,
   verifyOrder,
@@ -1009,15 +1010,16 @@ async function dispatcherDenial($: EngineInterface, path: string): Promise<strin
   const rel = dispatcherForbidden(root, path, await $.session.cwd())
   if (rel === null) return null
   const base = `${root}/.claude/auto`
-  const [current, session, runLog, hasStopFile, dispatcher] = await Promise.all([
+  const [current, session, runLog, hasStopFile, dispatcher, backlog] = await Promise.all([
     readText($, `${base}/current`),
     readText($, `${base}/session`),
     readText($, `${base}/run.log`),
     $.fs.exists(`${base}/STOP`).catch(() => false),
     readText($, `${base}/dispatcher`),
+    readText($, `${root}/.claude/backlog.md`),
   ])
   const tail = runLog && runLog.length > RUN_LOG_TAIL ? runLog.slice(runLog.indexOf('\n', runLog.length - RUN_LOG_TAIL) + 1) : runLog
-  const loop = loopStatusOf(true, parseCurrent(current), parseSession(current, session), parseRunLog(tail), hasStopFile, now)
+  const loop = loopStatusOf(true, parseCurrent(current), parseSession(current, session), parseRunLog(tail), hasStopFile, now, workerTimeoutMsOf(backlog ?? ''))
   if (loop !== 'running' && loop !== 'waiting') return null
   if (dispatcher?.trim() && dispatcher.trim() !== (await $.session.id())) return null
   await currentStrings($)

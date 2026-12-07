@@ -14,8 +14,8 @@ fails=0
 eq() {  # $1=说明 $2=期望 $3=实际
   if [[ "$3" == "$2" ]]; then echo "ok   $1"; else echo "FAIL $1：期望「$2」，实际「$3」"; fails=$((fails + 1)); fi
 }
-starts() {  # $1=说明 $2=期望开头 $3=实际
-  if [[ "$3" == "$2"* ]]; then echo "ok   $1"; else echo "FAIL $1：期望以「$2」开头，实际「$3」"; fails=$((fails + 1)); fi
+starts() {  # $1=说明 $2=期望开头 $3=实际（必须只有一行）
+  if [[ "$3" == "$2"* && "$3" != *$'\n'* ]]; then echo "ok   $1"; else echo "FAIL $1：期望以「$2」开头，实际「$3」"; fails=$((fails + 1)); fi
 }
 
 repo="$tmp/repo"; mkdir -p "$repo/.claude/auto"
@@ -40,7 +40,7 @@ setcur() {
     echo "dirty="; echo "started=$((now - $1))"; echo "output=$out"
     [[ -n "${2:-}" ]] && echo "nudged=$((now - $2))"; } > .claude/auto/current
 }
-tick() { bash "$sk/tick.sh" 2>&1; }
+tick() { bash "$sk/tick.sh" 2>&1; }  # 含 stderr：eq 比整行、starts 要求只有一行，多出来的行都算失败
 limits() { bash "$sk/worker_progress.sh" --limits 2>&1; }
 
 # ---- --limits 解析 ----
@@ -60,6 +60,16 @@ setconf $'**workerTimeout：** 99999999999999999999'
 eq "超长数字回落缺省" "grace=2400 timeout=10800 bad=workerTimeout" "$(limits)"
 setconf $'**workerTimeout：** 1440'
 eq "上限 1440 可用" "grace=2400 timeout=86400" "$(limits)"
+setconf $'**workerTimeoutX：** 600\n**watchdogGraceMore：** 5'
+eq "键名前缀碰撞不算" "grace=2400 timeout=10800" "$(limits)"
+setconf $'**workerTimeout：** 60 min\n**workerTimeout：** 30'
+eq "同键多行取第一行" "grace=2400 timeout=3600" "$(limits)"
+setconf $'---\n| T-001 | x |\n**workerTimeout：** 5'
+eq "--- 之后的正文不算配置" "grace=2400 timeout=10800" "$(limits)"
+setconf $'**watchdogGrace：** 25 MIN\n**workerTimeout：** 30　分钟（全角空格）'
+eq "单位大写、全角空格（当前 locale）" "grace=1500 timeout=1800" "$(limits)"
+eq "全角空格（C locale）" "grace=1500 timeout=1800" "$(LC_ALL=C limits)"
+eq "全角空格（UTF-8 locale）" "grace=1500 timeout=1800" "$(LC_ALL=en_US.UTF-8 limits)"
 
 # ---- tick.sh 硬超时 ----
 setconf ""

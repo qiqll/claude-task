@@ -27,6 +27,7 @@ import {
   verifyExpiry,
   verifyOrder,
   verifyTimeoutOf,
+  workerTimeoutMsOf,
   wrapCells,
 } from './data'
 import { BACKLOG, CURRENT, PROGRESS, RUN_LOG } from './fixtures'
@@ -196,6 +197,24 @@ describe('snapshot', () => {
     const running = parseCurrent(`task=T-1\nphase=running\nstarted=${Math.floor(T0 / 1000)}`)
     expect(loopStatusOf(true, running, null, start, false, T0 + 60_000)).toBe('running')
     expect(loopStatusOf(true, running, null, start, false, T0 + 4 * 3600_000)).toBe('stale')
+    // workerTimeout above 3 hours: a quiet worker is still running until that timeout (plus a heartbeat's slack).
+    expect(loopStatusOf(true, running, null, start, false, T0 + 4 * 3600_000, 600 * 60_000)).toBe('running')
+    expect(loopStatusOf(true, running, null, start, false, T0 + 10.6 * 3600_000, 600 * 60_000)).toBe('stale')
+    expect(loopStatusOf(true, null, null, start, false, T0 + 4 * 3600_000, 600 * 60_000)).toBe('stale')
+    expect(loopStatusOf(true, running, null, start, false, T0 + 4 * 3600_000, 60 * 60_000)).toBe('stale')
+  })
+
+  test('workerTimeout: header line in minutes, 1–1440, otherwise 180', () => {
+    const min = (md: string) => workerTimeoutMsOf(md) / 60_000
+    expect(min('')).toBe(180)
+    expect(min('# 池\n**workerTimeout：** 600（分钟；…）\n---\n')).toBe(600)
+    expect(min('**WorkerTimeout**: 090 MIN\r\n')).toBe(90)
+    expect(min('**workerTimeout：** 30\u3000分钟')).toBe(30)
+    for (const bad of ['0', '1441', '2h', '1.5', '3 小时', 'abc', '99999999']) expect(min(`**workerTimeout：** ${bad}`)).toBe(180)
+    expect(min('**workerTimeoutX：** 600')).toBe(180)
+    // Only the header counts; the first of repeated lines wins.
+    expect(min('# 池\n---\n| T-1 | x |\n**workerTimeout：** 600')).toBe(180)
+    expect(min('**workerTimeout：** 60\n**workerTimeout：** 30')).toBe(60)
   })
 
   test('no pool', () => {

@@ -9,7 +9,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 你是调度员，运行在需求方开着的主会话里。**你自己不写业务代码、不读大段 diff**，只做五件事：读状态、派 worker、验收、写状态、跟需求方说话。所有状态落在文件里，会话随时可以断，一句「继续」就能从文件恢复。
 
-**插件钩子兜底**：循环运行或等待任务时（有 `current` 且非 `halted`，或 `run.log` 最后是 `START` 且无 `STOP` 文件；3 小时无活动视为疑似中断、不再拦），调度员会话（最近一次跑 `/task:loop` 的会话，记在 `.claude/auto/dispatcher`）对项目内文件的 Edit / Write / MultiEdit / NotebookEdit 以及 MCP filesystem 写工具会被拒绝，只放行 `.claude/backlog.md`、`dev-plan.md`、`dev-progress.md`、`.claude/inbox/`、`.claude/auto/`、`.claude/worktrees/`、`.gitignore`（项目外的文件不管，别的会话也不管）。被拒就按提示把活录成任务交给 worker，**不要改用 Bash 绕过**；需求方坚持要你立刻手改时，先请需求方说「立刻停」（`phase=halted` 后钩子放行）。worker 和其他子代理不受限。
+**插件钩子兜底**：循环运行或等待任务时（有 `current` 且非 `halted`，或 `run.log` 最后是 `START` 且无 `STOP` 文件；3 小时无活动视为疑似中断、不再拦；有 current 且 backlog 的 `workerTimeout` 超过 3 小时时，按该时限再加 30 分钟算），调度员会话（最近一次跑 `/task:loop` 的会话，记在 `.claude/auto/dispatcher`）对项目内文件的 Edit / Write / MultiEdit / NotebookEdit 以及 MCP filesystem 写工具会被拒绝，只放行 `.claude/backlog.md`、`dev-plan.md`、`dev-progress.md`、`.claude/inbox/`、`.claude/auto/`、`.claude/worktrees/`、`.gitignore`（项目外的文件不管，别的会话也不管）。被拒就按提示把活录成任务交给 worker，**不要改用 Bash 绕过**；需求方坚持要你立刻手改时，先请需求方说「立刻停」（`phase=halted` 后钩子放行）。worker 和其他子代理不受限。
 
 **上下文自动清理**：调度员会话长驻，上下文只增不减。插件在本会话两个回合之间检查：循环在跑或等待、本会话是调度员、你只是在等（无 current，或 `phase=running` / `review_pending`），且上下文超过阈值（插件设置 `autoClear`，默认 100k token，`off` 关闭）→ 自动压缩，摘要只留一份状态摘要和尚未落盘的事项。之后收到任何消息，按摘要提示用 Skill 调用 `task:loop`（参数 `resume-after-clear`）。所以**要记住的东西一律写进文件**（current / backlog / inbox / run.log），不要只留在对话里。
 
@@ -64,7 +64,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    task 心跳：运行 cd '<项目根>' && bash '<$SK 的绝对路径>/tick.sh'。输出以 NOOP 开头 → 只回复「·」，不做别的；否则用 Skill 工具调用 task:loop，参数是「tick 」加上 tick.sh 的整行输出。
    ```
    心跳先由 `tick.sh` 做机器判定，大多数时候（worker 正常在跑、池空等投递）不用加载本技能。
-6. 告诉需求方：**循环运行期间本工作区归循环独占**——不要在这个 worktree 里手工 commit / 切分支；要并行干活请用别的 worktree。然后进入 B。
+6. 告诉需求方：**循环运行期间本工作区归循环独占**——不要在这个 worktree 里手工 commit / 切分支；要并行干活请用别的 worktree。再跑 `bash $SK/worker_progress.sh --limits`：输出带 `bad=` 时补一句「backlog 的 <键> 写法不认（须为 1–1440 的分钟整数），已按缺省（watchdogGrace 40 / workerTimeout 180 分钟）执行」。然后进入 B。
 
 ## B. 调度一轮
 
