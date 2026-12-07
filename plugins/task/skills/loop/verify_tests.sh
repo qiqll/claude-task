@@ -19,8 +19,27 @@
 #   重跑超时 → FAIL_TIMEOUT，重跑红了却解析不出用例 → FAIL_UNPARSED；首次基线已超时就不重跑。
 #   [evidence_file]：把交付运行输出最后 15 行、TIME 行与 VERDICT 行写进该文件（验收证据，见 /task:loop C4）。
 #   跑过测试的结论前一行是 TIME: total=<s>s run=<s>s base=<s>s rerun=<s>s（本脚本总耗时、交付运行、基线、重跑），供统计测试占任务的时间。
+#   绿基线缓存：交付运行 PASS、且跑之前工作区干净（backlog / dev-plan / dev-progress 除外）时，把「代码指纹 + 命令」记进
+#   .claude/auto/green（该目录存在才记；24 小时过期；指纹 = HEAD 的完整文件树去掉这三个文件，调度员的 docs 提交不改变它）。
+#   用法：verify_tests.sh --green → 输出此刻代码上已验证全绿的命令，每行一条；工作区不干净或没有就不输出。
+#     /task:loop 派发时把它交给 worker，worker 据此跳过开工基线（/task:auto Step 1.4）。只有本脚本写，worker 写不了。
 # 兼容 macOS（无 timeout 命令，用 perl alarm）。
 set -uo pipefail
+
+GREEN_TTL=86400
+green_fp() {  # 代码指纹：HEAD 的文件树（路径 + blob），去掉调度员 docs 提交会改的三个文件
+  git ls-tree -r HEAD | grep -vE $'\t\\.claude/(backlog|dev-plan|dev-progress)\\.md$' | git hash-object --stdin
+}
+green_clean() {  # 工作区（含未跟踪、不含已忽略）除这三个文件外没有改动，HEAD 就是实际跑测试的代码
+  [[ -z "$(git status --porcelain -- . ':(exclude).claude/backlog.md' ':(exclude).claude/dev-plan.md' ':(exclude).claude/dev-progress.md')" ]]
+}
+if [[ "${1:-}" == "--green" ]]; then
+  cd "$(git rev-parse --show-toplevel)" || exit 2
+  [[ -f .claude/auto/green ]] && green_clean || exit 0
+  fp="$(green_fp)"; now=$(date +%s)
+  awk -F '\t' -v fp="$fp" -v now="$now" -v ttl="$GREEN_TTL" '$2 == fp && now - $1 <= ttl { print $3 }' .claude/auto/green | sort -u
+  exit 0
+fi
 
 start="${1:-}"; cmd="${2:-}"; tmo="${3:-900}"; evid="${4:-}"
 [[ -n "$evid" && "$evid" != /* ]] && evid="$PWD/$evid"   # 相对调用目录，别等 cd 到 git 顶层后才解析
@@ -113,9 +132,19 @@ verdict() {  # $1=退出码 $2=VERDICT 行正文；有证据文件就把交付�
 tmpd=$(mktemp -d); wt=""
 cleanup() { [[ -n "$wt" ]] && git worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$tmpd"; }
 trap cleanup EXIT; trap 'exit 130' INT TERM   # 被 Bash 工具杀掉也不留基线 worktree / 临时文件
+gfp=""; [[ -d .claude/auto ]] && green_clean && gfp="$(green_fp)"   # 跑之前取：测试可能往工作区落文件
 out="$tmpd/out"; t0=$SECONDS; run "$root" "$out"; rc=$?; t_del=$((SECONDS - t0)); t_run=$t_del
 tail15="$(tail -n 15 "$out")"; printf '%s\n' "$tail15"
-[[ $rc -eq 0 ]] && verdict 0 "PASS"
+if [[ $rc -eq 0 ]]; then
+  # 跑的过程中 HEAD 没变才记；命令含制表符 / 换行就不记（存储格式按 \t 分列、一行一条）
+  if [[ -n "$gfp" && "$gfp" == "$(green_fp)" && "$cmd" != *$'\t'* && "$cmd" != *$'\n'* ]] && (( ! outside )); then
+    now=$(date +%s); g=.claude/auto/green
+    # 命令经 ENVIRON 传给 awk：-v 会把反斜杠当转义，比不上原文
+    { [[ -f "$g" ]] && GCMD="$cmd" awk -F '\t' -v fp="$gfp" -v now="$now" -v ttl="$GREEN_TTL" '$2 == fp && now - $1 <= ttl && $3 != ENVIRON["GCMD"]' "$g"
+      printf '%s\t%s\t%s\n' "$now" "$gfp" "$cmd"; } >"$g.tmp" && mv "$g.tmp" "$g"
+  fi
+  verdict 0 "PASS"
+fi
 [[ $rc -eq 142 ]] && verdict 1 "FAIL_TIMEOUT（${tmo}s）"
 now=$(failed_ids "$out"); mode=ids
 [[ -z "$now" ]] && { now="$(sig_of "$out")"; mode=sig; }

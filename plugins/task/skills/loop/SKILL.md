@@ -36,6 +36,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `.claude/auto/verify-checked` | 调度员 | 当天已做过待验证到期检查的日期（`date +%F`） |
 | `.claude/auto/idle-sig` | `tick.sh --mark-idle` | 进入空闲时 backlog / dev-plan 的指纹；没变心跳就不唤醒你 |
 | `.claude/auto/def` | `accept_checks.sh --def` | 派发时冻结的任务定义（优先级 / 标题 / 验收 / 验收方式 / 外部验证），被改时照它恢复 |
+| `.claude/auto/green` | `verify_tests.sh` | 绿基线缓存：哪些测试命令在哪份代码上刚验证全绿（24 小时过期），派发时用 `verify_tests.sh --green` 查 |
 | `.claude/auto/evidence/T-0NN.*` | `verify_tests.sh` / `accept_checks.sh --evidence` | 验收证据（开工提交、定义指纹、测试结论与输出尾部），归档时抄进 `dev-progress.md` 后删除 |
 
 **`current` 字段**：`task=T-0NN` `nonce=<8位随机hex>` `phase=<见下>` `start_sha=` `dirty=<开工时的脏文件，逗号分隔，用 accept_checks.sh --dirty 生成>` `def_hash=<任务定义指纹，用 accept_checks.sh --def 生成>` `started=<epoch>` `worker=worker-T-0NN` `output=<output 文件路径>` `nudged=<看门狗催促时间 epoch，未催促则无此行>` `watch_ok=<看门狗判定正常的时间 epoch，同上>` `report_seen=<进入 review_pending 时 output 里 NONCE 行数，tick.sh 只认之后的新报告>` `reject_n=<本任务 REJECT_CMD 次数>` `resume_n=<本任务基础设施中断续做次数>`（后三个没有就当 0；计数一律记在 current，不要只记在对话里，上下文会被清理） `run_started=<本次 /task:loop 启动 epoch>` `max=` `hours=` `done=<本次已交付数>` `noprog=<连续无进展数>`。
@@ -82,7 +83,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    - 跳过 `待决策` / `阻塞` / `待验证` / `已完成`，以及「自动失败×2」的、**仍在 P3 表里**且备注含「AI 衍生 P3，只录不做」的。需求方已把它挪到 P0–P2 表（提级）却忘了删这句时，照常派发，开工登记时顺手把这句删掉。
    - `dev-plan.md` 当前批次里标「需需求方定 / 先不排」的任务 → 不派发，挪进「待决策」表（问题从 dev-plan 理由里抄），按「通知需求方」发通知（去重键 `T-0NN:待决策:plan`），然后继续挑。
    - P0 永远最先。无可做任务 → 转 D。
-5. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`def_hash=$(bash $SK/accept_checks.sh --def T-0NN)`（冻结验收标准等定义，防止派发后被改窄；退出码非 0 = backlog 里找不到这行，不派发：状态改回 `待开始`，挂待决策「T-0NN 的任务行解析不出，请检查表格格式」，转 B4 挑下一个）、`nonce=$(openssl rand -hex 4)`；`rm -f .claude/auto/evidence/T-0NN.*`（上一轮的证据作废）。
+5. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`def_hash=$(bash $SK/accept_checks.sh --def T-0NN)`（冻结验收标准等定义，防止派发后被改窄；退出码非 0 = backlog 里找不到这行，不派发：状态改回 `待开始`，挂待决策「T-0NN 的任务行解析不出，请检查表格格式」，转 B4 挑下一个）、`nonce=$(openssl rand -hex 4)`、`green=$(bash $SK/verify_tests.sh --green)`（此刻代码上已验证全绿的测试命令，多半是上个任务验收时跑的；没有就是空）；`rm -f .claude/auto/evidence/T-0NN.*`（上一轮的证据作废）。
 6. **派发 worker**：Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。prompt 只给：
    ```
    读取并严格遵循 ${CLAUDE_PLUGIN_ROOT}/skills/auto/SKILL.md，交付任务 T-0NN。
@@ -90,6 +91,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    START_SHA：<sha>
    报告口令：<nonce>
    开工时的脏文件（不许碰、不许 add）：<dirty 原文，无则写「无」>
+   <green 非空时：已验证的基线（调度员在 START_SHA 的代码上跑过，全绿）：<每条命令一行>>
    <若是打回 / 失败重试：上次原因与需求方意见原文；若有 halted 断点：断点说明>
    ```
    写 current（`phase=running`）；`run.log` 追加 `<时间> | T-0NN | DISPATCH | nonce=<nonce>`（面板据此算中位周期，时间格式同其他行 `YYYY-MM-DD HH:MM:SS`）。给需求方一句话：「T-0NN 已派给后台 worker，你可以随时说话」。**然后结束本回合**，等完成通知。
