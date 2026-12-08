@@ -21,6 +21,7 @@
 #     RISK NONE | RISK <n>                                    命中高风险区域的路径（依赖清单只在依赖段变化时算）
 #     ONLY_TESTS yes|no                                       VERIFY §2(a)「只动测试」
 #     REDGREEN yes|no                                         任务定义有「验收方式：红转绿」：verify_tests.sh 要加 --red-green
+#     UI yes|no                                               改了界面文件（.tsx/.jsx/.vue/.svelte/.html/.css 等，测试文件不算）：VERIFY §2(c) 不适用
 #   退出码：0=跑完（结论看输出）  2=用法 / current 字段错误
 # 兼容 macOS bash 3.2 + BSD 工具，也兼容 GNU。
 set -uo pipefail
@@ -244,4 +245,13 @@ rg=no
 [[ -n "${now_def:-}" ]] || now_def="$(def_text "$task")" || now_def=""   # DEF NONE 时上面没取
 printf '%s\n' "$now_def" | grep -qE '^验收方式=.*红转绿' && rg=yes
 echo "REDGREEN $rg"
+
+# ---- 界面文件（VERIFY §2(c)：样子要人看，测试过了也不免验）
+ui=no
+while IFS= read -r p; do
+  [[ -z "$p" ]] && continue
+  printf '%s\n' "$p" | grep -qE '(^|/)(tests?|__tests__)/|_test\.|\.test\.|\.spec\.' && continue
+  printf '%s\n' "$p" | grep -qiE '\.(tsx|jsx|vue|svelte|html?|css|scss|sass|less)$' && { ui=yes; break; }
+done <<< "$changed"
+echo "UI $ui"
 exit 0
