@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # verify_tests.sh 的入口脚本是本任务新加的（如 bash tests/run.sh tests/x.sh 的 tests/run.sh）时，基线用同一入口跑：
 #   开工提交上没有入口、后面跟着开工提交上已有的路径 → 基线叠上 HEAD 里提交的入口（BASE_ENTRY:），失败名与交付同口径；
-#   入口没提交 → UNVERIFIABLE；入口后面没有已有路径（入口本身就是新测试）不叠加，新测试的失败仍算新失败；入口开工就有不叠加。
+#   叠加后入口自己报的、裸用例名不算既有失败；入口没提交 → UNVERIFIABLE；入口后面没有已有路径（入口本身就是新测试）、
+#   入口开工就有、入口是被忽略的环境文件都不叠加；红转绿时带已有路径参数的新测试仍能判出 REDGREEN。
 #   用法：bash tests/verify_tests_entry.sh（在仓库任意位置运行，需要 git、python3、perl）
 set -uo pipefail
 
@@ -78,6 +79,43 @@ printf '# touched\n' >>tests/a_test.sh; git commit -qam touch
 vt_run "$start" 'bash tests/run.sh tests/a_test.sh'
 check_not "开工就有的入口不叠加" 'BASE_ENTRY'
 check "开工就有的入口 → PASS_PREEXISTING 1" '^VERDICT: PASS_PREEXISTING 1$'
+
+# 7. 入口是被忽略的环境文件（.venv 里的脚本，基线经软链也有）→ 不叠加、不判 UNVERIFIABLE
+mkrepo "$tmp/r7"
+printf '.venv/\n' >.gitignore; git add .gitignore && git commit -qm ignore && start=$(git rev-parse HEAD)
+mkdir -p .venv/bin; printf '%s\n' "$runner" >.venv/bin/run; chmod +x .venv/bin/run
+printf '# touched\n' >>tests/a_test.sh; git commit -qam touch
+vt_run "$start" '.venv/bin/run tests/a_test.sh'
+check_not "环境目录里的入口不叠加" 'BASE_ENTRY|UNVERIFIABLE'
+check "环境目录里的入口 → PASS_PREEXISTING 1" '^VERDICT: PASS_PREEXISTING 1$'
+
+# 8. 带已有路径参数的新测试（bash tests/check_test.sh README.md）在开工提交上也红 → 不能当既有失败
+mkrepo "$tmp/r8"
+printf 'readme\n' >README.md; git add README.md && git commit -qm readme && start=$(git rev-parse HEAD)
+printf 'grep -q feature "$1" || { echo "FAIL has_feature"; exit 1; }\n' >tests/check_test.sh
+git add tests/check_test.sh && git commit -qm check
+vt_run "$start" 'bash tests/check_test.sh README.md'
+check "新测试叠进基线也红 → 仍是 FAIL_NEW 1" '^VERDICT: FAIL_NEW 1$'
+check "新测试的用例报为新失败" '^  NEW: has_feature$'
+
+# 9. 新入口自己报错（失败归到入口本身）→ 不能当既有失败
+mkrepo "$tmp/r9"
+printf '%s\necho "FAILED tests/run.sh::selfcheck"\n' "${runner%exit \$rc}" >tests/run.sh; echo 'exit 1' >>tests/run.sh
+git add tests/run.sh && git commit -qm runner
+vt_run "$start" 'bash tests/run.sh tests/a_test.sh'
+check "入口自己的失败 → FAIL_NEW 1" '^VERDICT: FAIL_NEW 1$'
+check "入口自己的失败报为新失败" '^  NEW: tests/run.sh::selfcheck$'
+check_not "已有路径的失败仍算既有" '^  NEW: tests/a_test.sh::case1$'
+
+# 10. 红转绿：带已有路径参数的新测试，交付通过、开工提交上红 → REDGREEN，不被叠加的 plain 基线抵消
+mkrepo "$tmp/r10"
+printf 'readme\n' >README.md; git add README.md && git commit -qm readme && start=$(git rev-parse HEAD)
+printf 'grep -q feature "$1" || { echo "FAIL has_feature"; exit 1; }\n' >tests/check_test.sh
+printf 'readme feature\n' >README.md
+git add tests/check_test.sh README.md && git commit -qm feature
+vt_run --red-green "$start" 'bash tests/check_test.sh README.md'
+check "新测试先红后绿" '^  REDGREEN: has_feature$'
+check "红转绿通过 → PASS" '^VERDICT: PASS$'
 
 if (( fails )); then echo "$fails failed"; exit 1; fi
 echo "all passed"

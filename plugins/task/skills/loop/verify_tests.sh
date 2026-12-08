@@ -14,7 +14,10 @@
 #                                         没法在开工版本上跑基线比对；不算任务失败，转待决策
 #   入口脚本（解释器后第一支脚本，如 bash tests/run.sh tests/x.sh 的 tests/run.sh）开工提交上没有、后面还跟着开工提交上就有的路径参数时，
 #   它是本任务新加的测试入口：基线 worktree 叠上 HEAD 里提交的版本，用同一入口跑（输出 BASE_ENTRY: 路径），不再剔掉它让基线命令退化。
-#   入口没提交 / 目录经符号链接指出 worktree → UNVERIFIABLE。入口后面没有开工提交上已有的路径（入口本身就是新测试或被测脚本）不叠加。
+#   叠加后基线失败只认归属到那些已有路径参数的用例（「路径::用例」「路径 > 用例」或路径本身）：入口自己报的、裸用例名、签名都按新失败算，
+#   新入口（或带参数的新测试）在开工提交上也红，不会被当成既有失败。
+#   入口没提交 / HEAD 里不是普通文件 / 目录经符号链接指出 worktree → UNVERIFIABLE（带 --red-green 时交付通过也一样）。
+#   入口后面没有开工提交上已有的路径（入口本身就是新测试或被测脚本）、或是被忽略的环境文件（.venv/bin/python）不叠加。
 #   先红后绿：verify_tests.sh --red-green <start_sha> '<test_cmd>' …（任务冻结的定义里有「验收方式：红转绿」时调度员这样调）。
 #   上面判出 PASS / PASS_PREEXISTING / FLAKY 之后，再把交付后新增 / 改过的测试文件（含 conftest.py）、测试配置
 #   （pytest.ini、package.json、vitest.config.* 等）和 TEST_CMD 的入口脚本（解释器后第一支脚本，参数位不算：可能就是本次修的源码）
@@ -163,24 +166,45 @@ mkbase() {  # $1=目录：在 START 建临时 worktree（软链未跟踪的环�
   done
   return 0
 }
+entry_scope=""; entry_self=""   # 叠了新入口时：开工就有的路径参数（相对 cd 目录，每行一个）与入口自己
 mkplain() {  # $1=目录：开工基线 worktree；TEST_CMD 的入口脚本是本任务新加的测试入口时叠上交付版本（见文件头），叠不上 → UNVERIFIABLE
   mkbase "$1" || verdict 1 "FAIL_UNPARSED 无法建基线 worktree"
-  local e raw tok other=0
+  local e raw tok mode scope=""
   raw="$(rg_entry)"; [[ -n "$raw" ]] || return 0
   e="$(repo_rel "$raw")"
+  [[ "$e" == ../* || "$e" == /* ]] && return 0             # 越出仓库：不归本任务
   [[ -f "$root/$e" ]] || return 0                         # pytest / npx 之类的命令名，不是脚本
   git cat-file -e "$start:$e" 2>/dev/null && return 0     # 开工提交上就有：照原样跑
+  [[ -e "$1/$cddir/$raw" ]] && return 0                   # 基线里已有（mkbase 软链的 venv / node_modules）
+  git check-ignore -q -- "$e" && return 0                 # 被忽略的环境文件，不是本任务的代码
   for tok in $(base_body "$1"); do
     [[ "$tok" == -* || "$tok" == "$raw" ]] && continue
-    [[ -e "$1/$cddir/${tok%%::*}" ]] && { other=1; break; }
+    tok="${tok%%::*}"; tok="${tok#./}"; tok="${tok%/}"
+    [[ -e "$1/$cddir/$tok" ]] && scope="$scope${tok:-.}"$'\n'
   done
-  (( other )) || return 0
+  [[ -n "$scope" ]] || return 0
   git cat-file -e "HEAD:$e" 2>/dev/null || verdict 1 "UNVERIFIABLE 入口脚本 $e 是本任务新加的但没提交，无法叠进开工基线用同一入口比对"
+  mode="$(git ls-tree HEAD -- "$e" | cut -c1-6)"
+  [[ "$mode" == 100644 || "$mode" == 100755 ]] || verdict 1 "UNVERIFIABLE 入口脚本 $e 在 HEAD 里不是普通文件（mode $mode），无法叠进开工基线"
   rg_inside "$e" "$1" || verdict 1 "UNVERIFIABLE 入口脚本 $e 的目录经符号链接指到基线 worktree 之外，无法叠进开工基线"
   mkdir -p "$1/$(dirname "$e")" && git show "HEAD:$e" >"$1/$e" || verdict 1 "UNVERIFIABLE 入口脚本 $e 叠进开工基线失败"
-  [[ "$(git ls-tree HEAD -- "$e" | cut -c1-6)" == 100755 ]] && chmod +x "$1/$e"
+  [[ "$mode" == 100755 ]] && chmod +x "$1/$e"
+  entry_scope="$scope"; entry_self="${raw#./}"
   printf '  BASE_ENTRY: %s（开工提交上没有，基线叠加交付版本、用同一入口跑）\n' "$e"
   tail15="$tail15"$'\n'"  BASE_ENTRY: $e"
+}
+in_scope() {  # stdin=基线失败：叠了新入口时只留归属到开工就有的路径参数的用例；入口自己的、签名、裸用例名归属不了，按新失败算（新入口也可能是错的）
+  [[ -z "$entry_scope" ]] && { cat; return; }
+  local id f p
+  while IFS= read -r id; do
+    [[ -z "$id" ]] && continue
+    f="${id%%::*}"; f="${f%% > *}"; f="${f#./}"
+    [[ "$f" == "$entry_self" || "$f" == "$entry_self/"* ]] && continue
+    while IFS= read -r p; do
+      [[ -z "$p" ]] && continue
+      if [[ "$f" == "$p" || "$f" == "$p/"* ]] || [[ "$p" == "." && "$f" != "$id" ]]; then printf '%s\n' "$id"; break; fi
+    done <<<"$entry_scope"
+  done
 }
 stops_early() {  # 命令带提前停的参数（-x / --exitfirst / --maxfail / --bail）：没出现在失败里的用例可能只是没跑到
   local tok
@@ -283,7 +307,7 @@ red_green() {  # 判出 PASS / PASS_PREEXISTING / FLAKY 之后调用；不过关
     [[ $brc -eq 142 ]] && verdict 1 "FAIL_TIMEOUT（先红后绿：开工基线 ${tmo}s）"
   fi
   plain=""
-  [[ $brc -ne 0 ]] && ! grep -qE "$rg_collect_re" "$bout" && plain="$(rg_ids "$bout")"
+  [[ $brc -ne 0 ]] && ! grep -qE "$rg_collect_re" "$bout" && plain="$(rg_ids "$bout" | in_scope)"
   # 叠加：另一份 worktree，与上面那遍隔离（别让它留下的状态文件把新测试垫红）；内容取 HEAD 里提交的，不取工作区
   mkbase "$rgw" || verdict 1 "FAIL_UNPARSED 无法建先红后绿基线 worktree"
   for f in "${overlay[@]}"; do
@@ -368,7 +392,7 @@ fails_of() {  # $1=输出文件 $2=退出码 → 失败集合（与 $now 同口�
   printf '%s\n' "$ids"
 }
 bout="$tmpd/bout"; t0=$SECONDS; run "$wt" "$bout" "$bbody"; brc=$?; t_base=$((SECONDS - t0)); t_run=$((t_del + t_base))
-base_fail="$(fails_of "$bout" 1)"
+base_fail="$(fails_of "$bout" 1 | in_scope)"
 new=$(comm -23 <(printf '%s\n' "$now") <(printf '%s\n' "$base_fail") | grep -v '^$' || true)
 
 # ---- 4. 新失败重跑：交付侧重跑整体通过、或基线侧也红过 → 抖动（FLAKY），不算本任务弄坏的
@@ -391,7 +415,7 @@ if [[ -n "$new" && $probe -gt 0 && $brc -ne 142 ]]; then
     fi
     run "$wt" "$o" "$bbody"; r=$?
     [[ $r -eq 142 ]] && verdict 1 "FAIL_TIMEOUT（基线重跑 ${tmo}s）"
-    f="$(fails_of "$o" 1)"   # 基线侧只认同一用例 / 同一签名红过；解析不出就当没红过
+    f="$(fails_of "$o" 1 | in_scope)"   # 基线侧只认同一用例 / 同一签名红过；解析不出就当没红过
     seen="$seen$(comm -12 <(printf '%s\n' "$new") <(printf '%s\n' "$f" | sort -u) | grep -v '^$')"$'\n'
   done
   unset RERUN
