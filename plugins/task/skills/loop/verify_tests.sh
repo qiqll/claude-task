@@ -21,7 +21,9 @@
 #   先红后绿：verify_tests.sh --red-green <start_sha> '<test_cmd>' …（任务冻结的定义里有「验收方式：红转绿」时调度员这样调）。
 #   上面判出 PASS / PASS_PREEXISTING / FLAKY 之后，再把交付后新增 / 改过的测试文件（含 conftest.py）、测试配置
 #   （pytest.ini、package.json、vitest.config.* 等）和 TEST_CMD 的入口脚本（解释器后第一支脚本，参数位不算：可能就是本次修的源码）
-#   叠到开工提交的另一份临时 worktree 上重跑（不写字节码、先清 __pycache__ / .pytest_cache），要求新测试在那里是红的：
+#   叠到开工提交的另一份临时 worktree 上重跑。入口后面跟着测试文件或测试目录时（bash tests/run.sh tests/x_test.sh）它是运行器：
+#   照样叠加，但不算改过的测试文件（否则改了「两个测试文件」，裸用例名归不了属）；后面只跟数据 / 被测文件或什么都不跟的，入口本身算测试。
+#   叠完（不写字节码、先清 __pycache__ / .pytest_cache），要求新测试在那里是红的：
 #     基线失败里至少一个用例归属到改过的测试文件、且不在未叠加的开工基线失败里 → 原结论不变，列出 REDGREEN: 用例
 #     VERDICT: FAIL_NOT_RED <原因>        没改测试文件 / 叠上去仍全绿 / 失败都是开工提交上本来就有的 / 失败归属不到改过的测试
 #     VERDICT: RED_GREEN_AMBIGUOUS <原因> 基线红了，但机器没法把失败归到改过的测试（只有裸用例名而改了多个测试文件、
@@ -222,13 +224,35 @@ rg_shell_re='^[[:space:]]*(bash|sh|zsh|/bin/[a-z]+):.*(is a directory|command no
 repo_rel() {  # $1=相对 cd 目录的路径 → 相对项目根的规范路径
   python3 -c 'import os,sys;print(os.path.normpath(os.path.join(sys.argv[1],sys.argv[2])))' "$cddir" "$1"
 }
-rg_entry() {  # TEST_CMD 的入口脚本：解释器后第一个非选项参数（bash run.sh … 的 run.sh），否则是第一个 token；参数位一律不认
+rg_entry_at() {  # TEST_CMD 入口脚本在命令体 token 里的下标（见 rg_entry）；没有入口不输出
   local toks i=0
   read -ra toks <<<"$body"
   if [[ "${toks[0]:-}" =~ ^([^[:space:]/]*/)?(bash|sh|zsh|dash|node|nodejs|python3?|ruby|perl|deno|bun)$ ]]; then
     i=1; while [[ "${toks[i]:-}" == -* ]]; do i=$((i + 1)); done
   fi
-  [[ -n "${toks[i]:-}" && "${toks[i]}" != -* ]] && printf '%s' "${toks[i]%%::*}"
+  [[ -n "${toks[i]:-}" && "${toks[i]}" != -* ]] && printf '%s' "$i"
+}
+rg_entry() {  # TEST_CMD 的入口脚本：解释器后第一个非选项参数（bash run.sh … 的 run.sh），否则是第一个 token；参数位一律不认
+  local toks i
+  i="$(rg_entry_at)"; [[ -n "$i" ]] || return 0
+  read -ra toks <<<"$body"
+  printf '%s' "${toks[i]%%::*}"
+}
+rg_runner() {  # 入口是测试运行器（如 bash tests/run.sh tests/x_test.sh）：它后面的参数里有测试文件或测试目录（交付版本里存在的）。
+  # 只跟数据 / 被测文件（bash tests/check_test.sh README.md）或什么都不跟的，入口本身就是测试
+  local toks i tok rel self
+  i="$(rg_entry_at)"; [[ -n "$i" ]] || return 1
+  read -ra toks <<<"$body"
+  self="$(repo_rel "${toks[i]%%::*}")"
+  for tok in "${toks[@]:i+1}"; do
+    [[ "$tok" == -* ]] && continue
+    tok="${tok%%::*}"
+    [[ -e "$root/$cddir/$tok" ]] || continue
+    rel="$(repo_rel "$tok")"; [[ "$rel" == "$self" ]] && continue
+    [[ -d "$root/$rel" ]] && rel="$rel/"   # 目录补斜杠：tests、tests/unit 才能按测试目录认
+    printf '%s\n' "$rel" | grep -qE "$rg_test_re" && return 0
+  done
+  return 1
 }
 rg_norm() {  # stdin 的用例名去掉绝对路径前缀，变成相对 cd 目录的（与运行器输出相对路径时同口径），两次基线（不同 worktree）才比得上
   # 先比真实路径（/private/var/…）再比原路径（/var/…）：反过来会在真实路径中间命中，切出半截
@@ -293,8 +317,10 @@ red_green() {  # 判出 PASS / PASS_PREEXISTING / FLAKY 之后调用；不过关
   local f entry tests=() overlay=() t0 rgw="$tmpd/rg" rout="$tmpd/rgout" rr plain ids fresh why="" again
   local attributed bare fileonly alias setup
   entry="$(rg_entry)"; [[ -n "$entry" ]] && entry="$(repo_rel "$entry")"
+  local runner=0; [[ -n "$entry" ]] && rg_runner && runner=1
   while IFS= read -r -d '' f; do
-    if printf '%s\n' "$f" | grep -qE "$rg_test_re"; then
+    if (( runner )) && [[ "$f" == "$entry" ]]; then overlay+=("$f")   # 运行器入口（tests/run.sh）：照样叠加，但不算改过的测试文件，免得裸用例名归不了属
+    elif printf '%s\n' "$f" | grep -qE "$rg_test_re"; then
       overlay+=("$f"); printf '%s\n' "$f" | grep -qiE "$rg_data_re" || tests+=("$f")
     elif printf '%s\n' "$f" | grep -qE "$rg_cfg_re" || [[ "$f" == "$entry" ]]; then overlay+=("$f"); fi
   done < <(git -c core.quotePath=false diff --name-only -z --diff-filter=AMR "$start" HEAD)

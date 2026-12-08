@@ -2,7 +2,8 @@
 # verify_tests.sh 的入口脚本是本任务新加的（如 bash tests/run.sh tests/x.sh 的 tests/run.sh）时，基线用同一入口跑：
 #   开工提交上没有入口、后面跟着开工提交上已有的路径 → 基线叠上 HEAD 里提交的入口（BASE_ENTRY:），失败名与交付同口径；
 #   叠加后入口自己报的、裸用例名不算既有失败；入口没提交 → UNVERIFIABLE；入口后面没有已有路径（入口本身就是新测试）、
-#   入口开工就有、入口是被忽略的环境文件都不叠加；红转绿时带已有路径参数的新测试仍能判出 REDGREEN。
+#   入口开工就有、入口是被忽略的环境文件都不叠加；红转绿时带已有路径参数的新测试仍能判出 REDGREEN；
+#   红转绿经运行器入口（后面跟测试文件 / 目录）跑时入口不算改过的测试文件，裸用例名照样归给新测试。
 #   用法：bash tests/verify_tests_entry.sh（在仓库任意位置运行，需要 git、python3、perl）
 set -uo pipefail
 
@@ -116,6 +117,45 @@ git add tests/check_test.sh README.md && git commit -qm feature
 vt_run --red-green "$start" 'bash tests/check_test.sh README.md'
 check "新测试先红后绿" '^  REDGREEN: has_feature$'
 check "红转绿通过 → PASS" '^VERDICT: PASS$'
+
+# 11–13. 红转绿经 tests/ 下的运行器入口跑：入口不算改过的测试文件，新测试只打裸用例名（node --test 风格 ✖ 用例）也能归属
+#   运行器原样转发测试输出（不改写成「路径::用例」）；目录参数跑其中每支 *_test.sh。开工提交：src/lib.sh 的 feature 是错的，a_test.sh 会过
+passthru='#!/usr/bin/env bash
+rc=0
+for a in "$@"; do
+  if [[ -d "$a" ]]; then fs=$(ls "$a"/*_test.sh); else fs="$a"; fi
+  for f in $fs; do bash "$f" || rc=1; done
+done
+exit $rc'
+mkrg() {  # $1=目录：开工提交 + 交付（新运行器 tests/run.sh、新测试 tests/b_test.sh、修好 feature）
+  rm -rf "$1"; mkdir -p "$1/tests" "$1/src"; cd "$1" || exit 1
+  git init -q --template= && git config user.email t@t && git config user.name t && git config commit.gpgsign false && git config core.hooksPath /dev/null
+  printf 'feature() { echo no; }\n' >src/lib.sh
+  printf 'echo ok\n' >tests/a_test.sh
+  git add -A && git commit -qm base && start=$(git rev-parse HEAD)
+  printf '%s\n' "$passthru" >tests/run.sh
+  printf 'source src/lib.sh\n[[ "$(feature)" == yes ]] || { echo "✖ case_b (0.1ms)"; exit 1; }\n' >tests/b_test.sh
+  printf 'feature() { echo yes; }\n' >src/lib.sh
+  git add -A && git commit -qm feature
+}
+mkrg "$tmp/r11"
+vt_run --red-green "$start" 'bash tests/run.sh tests/a_test.sh tests/b_test.sh'
+check "运行器入口 + 裸用例名 → 归给新测试" '^  REDGREEN: case_b$'
+check_not "运行器入口不让归属变模糊" 'RED_GREEN_AMBIGUOUS'
+check "运行器入口红转绿 → PASS" '^VERDICT: PASS$'
+
+mkrg "$tmp/r12"
+vt_run --red-green "$start" 'bash tests/run.sh tests'
+check "运行器入口跟测试目录 → 同样归给新测试" '^  REDGREEN: case_b$'
+check "运行器入口跟测试目录 → PASS" '^VERDICT: PASS$'
+
+# 13. 只改了运行器入口、测试没动 → 入口不算测试文件，FAIL_NOT_RED
+mkrepo "$tmp/r13"
+printf 'echo ok\n' >tests/a_test.sh; git commit -qam green && start=$(git rev-parse HEAD)
+printf '%s\n' "$passthru" >tests/run.sh
+git add tests/run.sh && git commit -qm runner
+vt_run --red-green "$start" 'bash tests/run.sh tests/a_test.sh'
+check "只加运行器 → FAIL_NOT_RED 没改测试文件" '^VERDICT: FAIL_NOT_RED 交付没有新增或改动测试文件'
 
 if (( fails )); then echo "$fails failed"; exit 1; fi
 echo "all passed"
