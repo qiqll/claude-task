@@ -5,7 +5,7 @@
 - 安装命令：`/plugin install task --marketplace qiqll/claude-task`
 - 仓库：https://github.com/qiqll/claude-task
 - 落地页：https://qiqll.github.io/claude-task/ （GitHub Pages，`main` 分支 `/docs` 目录）
-- 文案对齐版本：0.3.15（以 `plugins/task/.claude-plugin/plugin.json` 为准；发新版后按文末「能力覆盖清单」补齐各文件）
+- 文案对齐版本：0.3.16（以 `plugins/task/.claude-plugin/plugin.json` 为准；发新版后按文末「能力覆盖清单」补齐各文件）
 
 ## 一句话
 
@@ -97,3 +97,9 @@
 | 外部验证（仓库外证据，只能人工关闭） | 0.3.15 | ✓ | ✓ | ✓ HN | ✓（诚实边界） |
 | 验收证据写进归档记录 | 0.3.15 | ✓ | — | — | — |
 | `TEST_CMD` 的 `cd` 越出项目判 `UNVERIFIABLE` | 0.3.15 | — | — | — | — |
+| 机器可验即自动验收（规则 c），「怎么验」只列需人判断项 | 0.3.16 | ✓ | — | — | — |
+| 红转绿验收（`验收方式：红转绿`） | 0.3.16 | ✓ | — | — | — |
+| 看门狗时限可配（`watchdogGrace` / `workerTimeout`） | 0.3.16 | ✓ | — | — | — |
+| 派发前脏工作区提醒、`requireCleanTree` | 0.3.16 | ✓ | — | — | — |
+| 测试占比指标 | 0.3.16 | ✓ | — | — | — |
+| 绿基线缓存、开发中只跑相关测试 | 0.3.16 | — | — | — | — |
