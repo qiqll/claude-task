@@ -5,7 +5,7 @@
 ## 1. 恢复现场（A2，必须在任何 commit 之前）
 
 - current 不存在 → 跳过。
-- `phase=accepted` → 验收结论已定只差落盘：按 C4 补完（backlog 已含结论就只删 current + 写 run.log；结论是 `已完成` 时「已含」按 VERIFY §4 末尾判定）。
+- `phase=accepted` → 验收结论已定只差落盘：按 C4 补完（backlog 已含结论就只删 current 和 `.claude/auto/report` + 写 run.log；结论是 `已完成` 时「已含」按 VERIFY §4 末尾判定）。
 - `phase=halted` → 上次被叫停：向需求方复述断点与半成品文件清单，问是继续这个任务（重新派发，带断点）还是放回队列。**不回滚**。
 - `phase=accepting` → 上次验收没做完：先把 phase 改回 `running`（C0 才放行），再按下一条处理。若 `run.log` 里本次 DISPATCH 之后已有本任务的 `ROLLBACK` 行、HEAD 等于 `start_sha`，说明回滚已做完：直接按 FAILED 落盘，不要再回滚。
 - `phase=running`/`review_pending` → 若该 worker 在本会话仍在运行（ListAgents 能看到且 busy），等它；否则在 output 文件里找本 nonce 的报告（`grep -c "NONCE: <nonce>" <output>`，提取方式同 C 第 1 步「取报告」），有就进 C，没有就按 `FAILED（中断）` 进 C。

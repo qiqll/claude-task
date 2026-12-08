@@ -91,6 +91,50 @@ eq "多块取最后一块" "RULE_C yes" "$(line RULE_C "$(bash "$sk/verify_split
 echo "没有报告" > "$tmp/none"
 bash "$sk/verify_split.sh" "$tmp/none" >/dev/null 2>&1; eq "没有报告块退出 2" "2" "$?"
 
+# ---- 8b. 同一步里重跑 TEST_CMD 之外还有人要看的：保留人看的部分，只去掉命令
+out="$(report 'x' '跑 `bash tests/run.sh tests` 后打开 /task-dash 看按钮颜色是否变蓝')"
+eq "命令 + 人工判断同一步：保留" "HUMAN 1" "$(line HUMAN "$out")"
+eq "命令 + 人工判断同一步：RULE_C no" "RULE_C no" "$(line RULE_C "$out")"
+eq "命令 + 人工判断同一步：只去掉命令" "HOWTO 打开 /task-dash 看按钮颜色是否变蓝" "$(line HOWTO "$out")"
+out="$(report 'x' '跑 `bash tests/run.sh tests` 并核对输出第 3 行文案')"
+eq "命令 + 核对文案：保留" "HOWTO 核对输出第 3 行文案" "$(line HOWTO "$out")"
+out="$(report 'x' '跑 `bash tests/run.sh tests` 看 62 项全部通过 -> 看界面')"
+eq "ASCII 箭头也切步骤" "HOWTO 看界面" "$(line HOWTO "$out")"
+out="$(report 'x' '跑 `echo a→b` 看输出')"
+eq "反引号里的 → 不切" "HOWTO 跑 \`echo a→b\` 看输出" "$(line HOWTO "$out")"
+
+# ---- 8c. 多行写法：续行算内容，不能当成空值放过
+f="$tmp/multi"
+{ echo "=== TASK-AUTO REPORT ==="; echo 'TEST_CMD: bash a.sh'; echo "ASSUMPTIONS:"; echo "- [行为] 默认值改 30"
+  echo "VERIFY_MACHINE: a.sh 覆盖解析"; echo "VERIFY_HUMAN:"; echo "1. 打开面板看颜色"; echo "2. 核对文案"; echo "DERIVED: —"; echo "=== END REPORT ==="; } > "$f"
+out="$(bash "$sk/verify_split.sh" "$f")"
+eq "多行 ASSUMPTIONS 读到续行" "ASSUME BEHAVIOR 1" "$(line ASSUME "$out")"
+eq "多行 VERIFY_HUMAN 读到续行" "HOWTO 打开面板看颜色 → 核对文案" "$(line HOWTO "$out")"
+eq "多行写法：RULE_C no" "RULE_C no" "$(line RULE_C "$out")"
+{ echo "=== TASK-AUTO REPORT ==="; echo 'TEST_CMD: bash a.sh'; echo "ASSUMPTIONS:"; echo "VERIFY_MACHINE: a.sh 覆盖解析"; echo "VERIFY_HUMAN:"; echo "=== END REPORT ==="; } > "$f"
+out="$(bash "$sk/verify_split.sh" "$f")"
+eq "空值的 ASSUMPTIONS 不算无" "ASSUME BEHAVIOR 1" "$(line ASSUME "$out")"
+eq "空值的 VERIFY_HUMAN 不算无" "HUMAN 1" "$(line HUMAN "$out")"
+
+# ---- 8d. 逗号里藏的 [行为] 也挡
+out="$(report 'x' '—' '' '[实现] 放新文件，[行为] 默认值改 30')"
+eq "逗号连写的 [行为]" "ASSUME BEHAVIOR 1" "$(line ASSUME "$out")"
+
+# ---- 8e. VERIFY_MACHINE 里的文件名 / 函数名不算命令；HOWTO 按表格格式转义
+out="$(report '`tests/verify_split_test.sh` 第 6 组覆盖，`norm()` 覆盖空白' '—')"
+eq "文件名函数名不算命令：RULE_C yes" "RULE_C yes" "$(line RULE_C "$out")"
+out="$(report '另跑 `cd web; npm test | tail -3`' '—')"
+eq "HOWTO 转义 | 与 ;" "HOWTO 跑 \`cd web， npm test \\| tail -3\`" "$(line HOWTO "$out")"
+f="$tmp/pipe"
+{ echo "=== TASK-AUTO REPORT ==="; echo 'TEST_CMD: bash t.sh | cat'; echo "VERIFY_MACHINE: x"; echo 'VERIFY_HUMAN: 跑 `bash t.sh \| cat` 看通过'; echo "=== END REPORT ==="; } > "$f"
+eq "TEST_CMD 含 | 时 \\| 写法也认得" "RULE_C yes" "$(line RULE_C "$(bash "$sk/verify_split.sh" "$f")")"
+
+# ---- 8f. 给了任务 ID 和口令：对不上退出 2
+f="$tmp/report"; report 'x' '—' >/dev/null
+bash "$sk/verify_split.sh" "$f" T-001 abcd1234 >/dev/null 2>&1; eq "TASK / NONCE 一致" "0" "$?"
+bash "$sk/verify_split.sh" "$f" T-002 abcd1234 >/dev/null 2>&1; eq "TASK 对不上退出 2" "2" "$?"
+bash "$sk/verify_split.sh" "$f" T-001 ffff0000 >/dev/null 2>&1; eq "NONCE 对不上退出 2" "2" "$?"
+
 # ---- 9. accept_checks.sh 的 UI 行（临时项目）
 repo="$tmp/repo"; mkdir -p "$repo/.claude/auto" "$repo/src" "$repo/tests"
 cd "$repo" || exit 1
@@ -106,6 +150,10 @@ git add src/run.sh tests/run_test.sh && git commit -qm 'feat: T-001 脚本'
 eq "只改脚本与测试：UI no" "UI no" "$(line UI "$(ac)")"
 echo 'it()' > src/pane.test.tsx; git add src/pane.test.tsx && git commit -qm 'test: T-001 界面测试'
 eq "界面测试文件不算：UI no" "UI no" "$(line UI "$(ac)")"
+mkdir -p src/i18n; echo 'hi' > src/i18n/zh.json; git add src/i18n/zh.json && git commit -qm 'feat: T-001 文案'
+eq "改了 i18n 目录：UI yes" "UI yes" "$(line UI "$(ac)")"
+git rm -q src/i18n/zh.json && git commit -qm 'chore: T-001 撤文案'
+eq "撤掉后：UI no" "UI no" "$(line UI "$(ac)")"
 echo '<div/>' > src/Pane.tsx; git add src/Pane.tsx && git commit -qm 'feat: T-001 界面'
 eq "改了 .tsx：UI yes" "UI yes" "$(line UI "$(ac)")"
 

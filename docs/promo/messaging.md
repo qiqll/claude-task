@@ -22,7 +22,7 @@
 - EN: Your main session only listens, dispatches and accepts. Implementation goes to a background worker with a fresh context; review goes to `code-reviewer` / `security-analyst`. You talk to a project lead, not to an assistant too busy coding to listen.
 
 ### 2. 需求即任务，按工程标准交付 / Every request is a ticket, delivered to engineering standards
-- 中：一句口语需求 → 规范任务（ID、优先级、验收标准）→ 实施 → 审查门禁 → 调度员亲自重跑测试 → 「待验证」→ 你确认后归档。每一步都落在仓库里的 Markdown 文件中，可追溯、可 diff。待验证不会越积越多：每条都带「怎么验」（≤3 步，优先一条命令），可以 `qtask --pass` 批量确认；只改测试的、或录入时被标为自动验收（可去掉）的 P2 / P3 小任务，机器验收通过就直接关闭；放满 7 天没人打回的默认通过（提前一天通知，可改天数或关闭）。
+- 中：一句口语需求 → 规范任务（ID、优先级、验收标准）→ 实施 → 审查门禁 → 调度员亲自重跑测试 → 「待验证」→ 你确认后归档。每一步都落在仓库里的 Markdown 文件中，可追溯、可 diff。待验证不会越积越多：每条都带「怎么验」（≤3 步，优先一条命令），可以 `qtask --pass` 批量确认；只改测试的、录入时被标为自动验收（可去掉）的 P2 / P3 小任务、或机器可验全过且没有需人判断项的，机器验收通过就直接关闭，进待验证的「怎么验」只列要人看的；放满 7 天没人打回的默认通过（提前一天通知，可改天数或关闭）。
 - EN: A casual request becomes a ticket (ID, priority, acceptance criteria) → implementation → review gate → the dispatcher re-runs the tests itself → "awaiting verification" → archived after you confirm. Every step lives in plain Markdown in your repo — traceable and diffable. The queue doesn't pile up: each task comes with "how to verify" (≤3 steps, a command first) and `qtask --pass` confirms in bulk; a task that only touched tests, or a small P2 / P3 one tagged for auto acceptance when it was added (you can remove the tag), closes once the machine checks pass; one left 7 days with no rejection passes by default (announced a day ahead, configurable, can be turned off).
 
 ### 3. 全异步：想到就丢 / Fully async: fire and forget
@@ -60,7 +60,7 @@
 ## 诚实边界（文案不要越过）
 
 - worker 一次只跑一个（串行），不要宣传「并行团队」。
-- 完成态是「待验证」，默认由人确认；不要说「全自动上线」「无需人工验收」。不经人看就关闭的只有三种，提到时要带上条件：只改了测试的（机器验收全过）、录入时标了自动验收的 P2 / P3 小任务（验收能完全用命令判定、无用户可感知变化）、待验证满 7 天没人打回的（提前一天通知；高风险改动、改了测试、flaky、外部验证、任务定义被改、留有未修 High / Critical 发现、`默认通过：否` 的不会默认通过；以 `plugins/task/skills/loop/VERIFY.md` 为准，文案不要写成「只有这几种」）。自动验收的标签还要求验收标准是需求方给的，不是 AI 拟的。
+- 完成态是「待验证」，默认由人确认；不要说「全自动上线」「无需人工验收」。不经人看就关闭的只有四种，提到时要带上条件：只改了测试的（机器验收全过）、录入时标了自动验收的 P2 / P3 小任务（验收能完全用命令判定、无用户可感知变化）、worker 把能用命令判定的检查都写成测试且调度员重跑全过、没有需人判断项的（不改界面文件、没有影响行为的自选取舍、非 P0）、待验证满 7 天没人打回的（提前一天通知；高风险改动、改了测试、flaky、外部验证、任务定义被改、留有未修 High / Critical 发现、`默认通过：否` 的不会默认通过；以 `plugins/task/skills/loop/VERIFY.md` 为准，文案不要写成「只有这几种」）。自动验收的标签还要求验收标准是需求方给的，不是 AI 拟的。
 - 证据在仓库之外的（staging、另一个仓库、已部署服务），重跑测试证明不了，只能由人核对后关闭；不要说「什么都能自动验收」。
 - 防改弱检测只认删用例、加 skip、断言变少，放宽断言抓不到；不要说「杜绝作弊」。
 - 右侧停靠面板需要全屏布局（`CLAUDE_CODE_NO_FLICKER=1`）且终端 ≥110 列，否则输出文字快照。
