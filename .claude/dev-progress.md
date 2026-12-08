@@ -3,7 +3,7 @@
 > **已完成任务的归档。** 每个任务消化完毕后从 `backlog.md` 移到这里，追加在最上方（倒序）。
 > 这是「做过什么」的可追溯记录，也是需求方回顾交付节奏的依据。
 
-**统计：** 已归档 18 项 · 打回 1 次
+**统计：** 已归档 19 项 · 打回 1 次
 
 ---
 
@@ -24,6 +24,31 @@
 ---
 
 ## 2026-12
+
+### T-037 测试类验收全交给机器（自动验收规则 c）
+**完成：** 2026-12-08 · **优先级：** P1 · **模块：** 验收
+**结论：** worker 报告拆成 VERIFY_MACHINE / VERIFY_HUMAN，新增 verify_split.sh；机器可验全过且无需人判断项、无 [行为] 假设、非 P0、未改界面文件时按规则 c 自动验收，否则「怎么验」只列人要看的；需求方验收通过（随后要求发新版本 → T-038）。
+**关闭方式：** 需求方确认
+**Commits：** `407c782` 主实现 · `f5b80ac` 文档 · `6aa35fd` review 修复
+**门禁：** 调度员重跑 `bash tests/run.sh tests` PASS（9 支 shell 测试，含 verify_split_test.sh 46 例）；review L1 跳过（VERIFY_MACHINE 内容不校验）
+**遗留：** 无
+**验收证据：** 开工提交 `42d090c` · 定义指纹 `2618e9ddf7e597e2` · 测试 PASS
+
+    ok   全角空格（UTF-8 locale）
+    ok   缺省：开工 2h58m 不超时
+    ok   缺省：开工 3h 超时
+    ok   workerTimeout 60：开工 61 分钟超时
+    ok   workerTimeout 600：开工 3h 不超时
+    ok   非法 workerTimeout 按缺省 3h 超时
+    ok   缺省：催促后 39 分钟继续等
+    ok   缺省：催促后 40 分钟停掉
+    ok   watchdogGrace 20：催促后 21 分钟停掉
+    ok   watchdogGrace 90：催促后 40 分钟继续等
+    ok   非法 watchdogGrace 按缺省 40 分钟停掉
+    
+    全部通过
+    
+    全部通过
 
 ### T-036 verify_tests.sh 先红后绿时运行器入口不算改过的测试文件
 **完成：** 2026-12-08 · **优先级：** P2 · **模块：** 验收
