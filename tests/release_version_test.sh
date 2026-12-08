@@ -23,9 +23,12 @@ heads = re.findall(r"^## (\d+\.\d+\.\d+) — \d{4}-\d{2}-\d{2}[ \t]*$", read("CH
 check(f"CHANGELOG 有 {version} 一节", version in heads)
 check(f"CHANGELOG 最新版本段是 {version}", heads[:1] == [version])
 check("CHANGELOG 版本段不重复", len(heads) == len(set(heads)))
+bad = [h for h in re.findall(r"^## (\S.*?)[ \t]*$", read("CHANGELOG.md"), re.M)
+       if re.match(r"\d", h) and not re.fullmatch(r"\d+\.\d+\.\d+ — \d{4}-\d{2}-\d{2}", h)]
+check("CHANGELOG 版本段标题都是「x.y.z — YYYY-MM-DD」" + (f"：{bad}" if bad else ""), not bad)
 for path, pat in [("docs/promo/messaging.md", r"文案对齐版本：(\d+\.\d+\.\d+)"),
                   ("docs/promo/posts.md", r"文案对齐到 (\d+\.\d+\.\d+)"),
-                  ("docs/promo/submissions.md", r"对齐 (\d+\.\d+\.\d+)")]:
+                  ("docs/promo/submissions.md", r"口径来自.*?对齐 (\d+\.\d+\.\d+)")]:
     found = re.findall(pat, read(path))
     check(f"{path} 对齐版本 = {version}", found != [] and set(found) == {version})
 
