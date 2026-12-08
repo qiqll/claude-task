@@ -157,5 +157,31 @@ git add tests/run.sh && git commit -qm runner
 vt_run --red-green "$start" 'bash tests/run.sh tests/a_test.sh'
 check "只加运行器 → FAIL_NOT_RED 没改测试文件" '^VERDICT: FAIL_NOT_RED 交付没有新增或改动测试文件'
 
+# 14. node --test 新测试排第一（tests/a.test.js 是新的，后面跟开工就有的 tests/b.test.js）→ 第一个文件是测试不是运行器
+#   用假的 node（跳过 --test，逐个 bash 跑），不依赖本机装 node
+mkdir -p "$tmp/bin"; printf '#!/usr/bin/env bash\nrc=0\nfor f in "$@"; do [[ "$f" == --test ]] && continue; bash "$f" || rc=1; done\nexit $rc\n' >"$tmp/bin/node"
+chmod +x "$tmp/bin/node"
+rm -rf "$tmp/r14"; mkdir -p "$tmp/r14/tests" "$tmp/r14/src"; cd "$tmp/r14" || exit 1
+git init -q --template= && git config user.email t@t && git config user.name t && git config commit.gpgsign false && git config core.hooksPath /dev/null
+printf 'feature() { echo no; }\n' >src/lib.sh; printf 'echo ok\n' >tests/b.test.js
+git add -A && git commit -qm base && start=$(git rev-parse HEAD)
+printf 'source src/lib.sh\n[[ "$(feature)" == yes ]] || { echo "✖ case_a (0.1ms)"; exit 1; }\n' >tests/a.test.js
+printf 'feature() { echo yes; }\n' >src/lib.sh
+git add -A && git commit -qm feature
+PATH="$tmp/bin:$PATH" vt_run --red-green "$start" 'node --test tests/a.test.js tests/b.test.js'
+check "node --test 第一个新测试不当运行器 → REDGREEN" '^  REDGREEN: case_a$'
+check "node --test 新测试排第一 → PASS" '^VERDICT: PASS$'
+
+# 15. 入口是新测试、参数是 tests/ 下的数据（tests/fixtures/expect.txt）→ 入口仍算测试，不当运行器
+mkrepo "$tmp/r15"
+mkdir -p tests/fixtures; printf 'yes\n' >tests/fixtures/expect.txt; printf 'feature() { echo no; }\n' >lib.sh
+git add -A && git commit -qm fixture && start=$(git rev-parse HEAD)
+printf 'source lib.sh\n[[ "$(feature)" == "$(cat "$1")" ]] || { echo "FAIL matches"; exit 1; }\n' >tests/check_test.sh
+printf 'feature() { echo yes; }\n' >lib.sh
+git add -A && git commit -qm feature
+vt_run --red-green "$start" 'bash tests/check_test.sh tests/fixtures/expect.txt'
+check "参数是 tests/ 下的数据 → 入口仍是测试，REDGREEN" '^  REDGREEN: matches$'
+check "参数是 tests/ 下的数据 → PASS" '^VERDICT: PASS$'
+
 if (( fails )); then echo "$fails failed"; exit 1; fi
 echo "all passed"

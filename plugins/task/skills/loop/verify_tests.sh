@@ -21,8 +21,9 @@
 #   先红后绿：verify_tests.sh --red-green <start_sha> '<test_cmd>' …（任务冻结的定义里有「验收方式：红转绿」时调度员这样调）。
 #   上面判出 PASS / PASS_PREEXISTING / FLAKY 之后，再把交付后新增 / 改过的测试文件（含 conftest.py）、测试配置
 #   （pytest.ini、package.json、vitest.config.* 等）和 TEST_CMD 的入口脚本（解释器后第一支脚本，参数位不算：可能就是本次修的源码）
-#   叠到开工提交的另一份临时 worktree 上重跑。入口后面跟着测试文件或测试目录时（bash tests/run.sh tests/x_test.sh）它是运行器：
-#   照样叠加，但不算改过的测试文件（否则改了「两个测试文件」，裸用例名归不了属）；后面只跟数据 / 被测文件或什么都不跟的，入口本身算测试。
+#   叠到开工提交的另一份临时 worktree 上重跑。入口后面跟着 HEAD 里的测试文件或含测试的目录时（bash tests/run.sh tests/x_test.sh）它是运行器：
+#   照样叠加，但不算改过的测试文件（否则改了「两个测试文件」，裸用例名归不了属）。入口文件名本身像测试（*_test.* / *.test.* / test_*）、
+#   前面有 --test（node --test a.test.js b.test.js），或后面只跟数据 / fixtures / 被测文件、什么都不跟的，入口本身算测试。
 #   叠完（不写字节码、先清 __pycache__ / .pytest_cache），要求新测试在那里是红的：
 #     基线失败里至少一个用例归属到改过的测试文件、且不在未叠加的开工基线失败里 → 原结论不变，列出 REDGREEN: 用例
 #     VERDICT: FAIL_NOT_RED <原因>        没改测试文件 / 叠上去仍全绿 / 失败都是开工提交上本来就有的 / 失败归属不到改过的测试
@@ -238,19 +239,23 @@ rg_entry() {  # TEST_CMD 的入口脚本：解释器后第一个非选项参数�
   read -ra toks <<<"$body"
   printf '%s' "${toks[i]%%::*}"
 }
-rg_runner() {  # 入口是测试运行器（如 bash tests/run.sh tests/x_test.sh）：它后面的参数里有测试文件或测试目录（交付版本里存在的）。
-  # 只跟数据 / 被测文件（bash tests/check_test.sh README.md）或什么都不跟的，入口本身就是测试
+rg_name_re='(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$'   # 按文件名就认得出的测试（不看所在目录）
+rg_fixture_re='(^|/)(fixtures?|testdata|data|snapshots?|__snapshots__)/'
+rg_runner() {  # 入口是测试运行器（如 bash tests/run.sh tests/x_test.sh）：入口文件名不像测试、前面没有 --test，后面的参数里有
+  # HEAD 里的测试文件（数据 / 快照 / fixtures 目录下的不算）或含测试文件的目录。只跟数据 / 被测文件或什么都不跟的，入口本身就是测试
   local toks i tok rel self
   i="$(rg_entry_at)"; [[ -n "$i" ]] || return 1
   read -ra toks <<<"$body"
+  [[ " ${toks[*]:1:i-1} " == *' --test '* ]] && return 1   # node / deno --test a.test.js b.test.js：入口就是测试文件
   self="$(repo_rel "${toks[i]%%::*}")"
+  printf '%s\n' "$self" | grep -qE "$rg_name_re" && return 1
   for tok in "${toks[@]:i+1}"; do
     [[ "$tok" == -* ]] && continue
-    tok="${tok%%::*}"
-    [[ -e "$root/$cddir/$tok" ]] || continue
-    rel="$(repo_rel "$tok")"; [[ "$rel" == "$self" ]] && continue
-    [[ -d "$root/$rel" ]] && rel="$rel/"   # 目录补斜杠：tests、tests/unit 才能按测试目录认
-    printf '%s\n' "$rel" | grep -qE "$rg_test_re" && return 0
+    rel="$(repo_rel "${tok%%::*}")"
+    [[ "$rel" == "$self" || "$rel" == ../* || "$rel" == /* ]] && continue
+    # 文件取它自己，目录取 HEAD 里它下面的文件（. 也算）；入口自己不算
+    git ls-tree -r --name-only HEAD -- "$rel" | grep -vxF -- "$self" | grep -E "$rg_test_re" |
+      grep -viE "$rg_data_re" | grep -qvE "$rg_fixture_re" && return 0
   done
   return 1
 }
