@@ -10,7 +10,11 @@
 #     VERDICT: FAIL_UNPARSED              失败但解析不出用例名，无法与基线比对，按失败处理
 #     VERDICT: FLAKY <n>                  新失败重跑后全是抖动（交付侧时红时绿，或基线侧也红过），退出码 0；
 #                                         不算任务失败，但交付运行是红的，必须人工确认（列出 FLAKY: 用例）
-#     VERDICT: UNVERIFIABLE <原因>        有失败，但 cd 越出工作区，没法在开工版本上跑基线比对；不算任务失败，转待决策
+#     VERDICT: UNVERIFIABLE <原因>        有失败，但 cd 越出工作区，或入口脚本是本任务新加的却叠不进基线（见下），
+#                                         没法在开工版本上跑基线比对；不算任务失败，转待决策
+#   入口脚本（解释器后第一支脚本，如 bash tests/run.sh tests/x.sh 的 tests/run.sh）开工提交上没有、后面还跟着开工提交上就有的路径参数时，
+#   它是本任务新加的测试入口：基线 worktree 叠上 HEAD 里提交的版本，用同一入口跑（输出 BASE_ENTRY: 路径），不再剔掉它让基线命令退化。
+#   入口没提交 / 目录经符号链接指出 worktree → UNVERIFIABLE。入口后面没有开工提交上已有的路径（入口本身就是新测试或被测脚本）不叠加。
 #   先红后绿：verify_tests.sh --red-green <start_sha> '<test_cmd>' …（任务冻结的定义里有「验收方式：红转绿」时调度员这样调）。
 #   上面判出 PASS / PASS_PREEXISTING / FLAKY 之后，再把交付后新增 / 改过的测试文件（含 conftest.py）、测试配置
 #   （pytest.ini、package.json、vitest.config.* 等）和 TEST_CMD 的入口脚本（解释器后第一支脚本，参数位不算：可能就是本次修的源码）
@@ -159,6 +163,25 @@ mkbase() {  # $1=目录：在 START 建临时 worktree（软链未跟踪的环�
   done
   return 0
 }
+mkplain() {  # $1=目录：开工基线 worktree；TEST_CMD 的入口脚本是本任务新加的测试入口时叠上交付版本（见文件头），叠不上 → UNVERIFIABLE
+  mkbase "$1" || verdict 1 "FAIL_UNPARSED 无法建基线 worktree"
+  local e raw tok other=0
+  raw="$(rg_entry)"; [[ -n "$raw" ]] || return 0
+  e="$(repo_rel "$raw")"
+  [[ -f "$root/$e" ]] || return 0                         # pytest / npx 之类的命令名，不是脚本
+  git cat-file -e "$start:$e" 2>/dev/null && return 0     # 开工提交上就有：照原样跑
+  for tok in $(base_body "$1"); do
+    [[ "$tok" == -* || "$tok" == "$raw" ]] && continue
+    [[ -e "$1/$cddir/${tok%%::*}" ]] && { other=1; break; }
+  done
+  (( other )) || return 0
+  git cat-file -e "HEAD:$e" 2>/dev/null || verdict 1 "UNVERIFIABLE 入口脚本 $e 是本任务新加的但没提交，无法叠进开工基线用同一入口比对"
+  rg_inside "$e" "$1" || verdict 1 "UNVERIFIABLE 入口脚本 $e 的目录经符号链接指到基线 worktree 之外，无法叠进开工基线"
+  mkdir -p "$1/$(dirname "$e")" && git show "HEAD:$e" >"$1/$e" || verdict 1 "UNVERIFIABLE 入口脚本 $e 叠进开工基线失败"
+  [[ "$(git ls-tree HEAD -- "$e" | cut -c1-6)" == 100755 ]] && chmod +x "$1/$e"
+  printf '  BASE_ENTRY: %s（开工提交上没有，基线叠加交付版本、用同一入口跑）\n' "$e"
+  tail15="$tail15"$'\n'"  BASE_ENTRY: $e"
+}
 stops_early() {  # 命令带提前停的参数（-x / --exitfirst / --maxfail / --bail）：没出现在失败里的用例可能只是没跑到
   local tok
   for tok in $body; do case "$tok" in -x|--exitfirst|--maxfail*|--bail*|-[a-zA-Z]*x*) [[ "$tok" == --* || "$tok" == -x || "$tok" =~ ^-[a-wyzA-Z]*x ]] && return 0 ;; esac; done
@@ -197,11 +220,11 @@ rg_ids() { failed_ids "$1" | rg_norm; }
 rg_errs() {  # pytest 的 ERROR 项（setup / fixture 出错）：用例没跑到断言，不能当先红的证据
   grep -oE '^ERROR [^ ]+|^\[gw[0-9]+\] \[ *[0-9]+%\] ERROR [^ ]+' "$1" | sed -E 's/^.*ERROR //' | rg_norm
 }
-rg_inside() {  # $1=相对项目根的路径：它的上级目录（解析符号链接后）落在叠加 worktree 里，且不经过 mkbase 软链的环境目录
+rg_inside() {  # $1=相对项目根的路径 [$2=worktree，默认叠加那份]：它的上级目录（解析符号链接后）落在该 worktree 里，且不经过 mkbase 软链的环境目录
   python3 -c '
 import os, sys
 w = os.path.realpath(sys.argv[1]); d = os.path.realpath(os.path.join(w, os.path.dirname(sys.argv[2])))
-sys.exit(0 if d == w or d.startswith(w + os.sep) else 1)' "$rgw" "$1"
+sys.exit(0 if d == w or d.startswith(w + os.sep) else 1)' "${2:-$rgw}" "$1"
 }
 rg_tail() {  # $1=叠加后基线的输出：证据与屏幕上在交付输出尾部之后再附它的尾部，人要看的是它
   local t="先红后绿基线（开工提交 + 交付后的测试）输出末 15 行："$'\n'"$(tail -n 15 "$1")"
@@ -254,7 +277,7 @@ red_green() {  # 判出 PASS / PASS_PREEXISTING / FLAKY 之后调用；不过关
   (( ${#tests[@]} )) || verdict 1 "FAIL_NOT_RED 交付没有新增或改动测试文件，证明不了测试覆盖了本次改动"
   # 未叠加的开工基线：失败了的才算「本来就红」；收集阶段就失败的红不算（测试根本没跑起来）
   if [[ -z "$wt" ]]; then
-    mkbase "$tmpd/base" || verdict 1 "FAIL_UNPARSED 无法建基线 worktree"
+    mkplain "$tmpd/base"
     wt="$tmpd/base"; bbody="$(base_body "$wt")"; bout="$tmpd/bout"
     t0=$SECONDS; RERUN=1 run "$wt" "$bout" "$bbody"; brc=$?; t_base=$((t_base + SECONDS - t0))
     [[ $brc -eq 142 ]] && verdict 1 "FAIL_TIMEOUT（先红后绿：开工基线 ${tmo}s）"
@@ -334,7 +357,7 @@ now=$(failed_ids "$out"); mode=ids
 [[ $mode == sig ]] && grep -qE '^\[gw[0-9]+\]' "$out" && verdict 1 "FAIL_UNPARSED rc=${rc}（pytest-xdist 输出里没有 short test summary，去掉 -rN / --no-summary 再交）"
 
 # ---- 3. 有失败：在 START 的临时 worktree 跑基线比对（软链未跟踪的环境目录）
-mkbase "$tmpd/base" || verdict 1 "FAIL_UNPARSED 无法建基线 worktree"
+mkplain "$tmpd/base"
 wt="$tmpd/base"
 bbody="$(base_body "$wt")"
 fails_of() {  # $1=输出文件 $2=退出码 → 失败集合（与 $now 同口径）；解析不出返回 1
