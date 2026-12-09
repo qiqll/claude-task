@@ -11,6 +11,7 @@ import {
   dispatcherForbidden,
   duration,
   isOpenHumanBlock,
+  loopAgentModel,
   loopStatusOf,
   parseBacklog,
   parseCurrent,
@@ -546,4 +547,23 @@ test('only a clause that starts with 验收 states the acceptance; 机器验收 
   expect(clauseAcceptance('验收：跑 `bun test` 全过')).toBe('跑 `bun test` 全过')
   expect(clauseAcceptance('机器验收：PASS')).toBe('')
   expect(clauseAcceptance('自动交付（2026-12-09）：commits abc1234')).toBe('')
+})
+
+test('workerModel goes to the loop worker, reviewerModel to the reviews that worker asks for; inherit, unknown or an explicit model leave the call', () => {
+  const set = { workerModel: 'sonnet', reviewerModel: 'fable' }
+  const worker = { name: 'worker-T-071', subagentType: 'general-purpose', prompt: '交付任务 T-071。\n报告口令：ab12\n' }
+  expect(loopAgentModel(worker, set, undefined)).toBe('sonnet')
+  expect(loopAgentModel({ ...worker, name: 'w' }, set, undefined)).toBe('sonnet')
+  expect(loopAgentModel({ ...worker, model: 'opus' }, set, undefined)).toBeUndefined()
+  expect(loopAgentModel(worker, { workerModel: 'inherit' }, undefined)).toBeUndefined()
+  expect(loopAgentModel(worker, { workerModel: 'gpt-5' }, undefined)).toBeUndefined()
+  expect(loopAgentModel({ name: 'helper', subagentType: 'Explore', prompt: '找文件' }, set, undefined)).toBeUndefined()
+
+  const review = { parentAgentId: 'ag-1', subagentType: 'code-reviewer', prompt: '审 diff' }
+  expect(loopAgentModel(review, set, 'ag-1')).toBe('fable')
+  expect(loopAgentModel({ ...review, subagentType: 'security-analyst' }, set, 'ag-1')).toBe('fable')
+  expect(loopAgentModel({ ...review, subagentType: 'general-purpose', prompt: '只读审查 abc..HEAD 的 diff' }, set, 'ag-1')).toBe('fable')
+  expect(loopAgentModel({ ...review, subagentType: 'Explore' }, set, 'ag-1')).toBeUndefined()
+  expect(loopAgentModel(review, set, 'ag-2')).toBeUndefined()
+  expect(loopAgentModel(review, set, undefined)).toBeUndefined()
 })

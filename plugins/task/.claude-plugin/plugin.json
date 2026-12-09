@@ -43,6 +43,32 @@
         "off"
       ],
       "default": "100k"
+    },
+    "workerModel": {
+      "type": "string",
+      "title": "Worker model / worker 模型",
+      "description": "Model for the workers /task:loop sends. inherit keeps the session's choice · /task:loop 派出的 worker 用的模型；inherit 跟随会话",
+      "options": [
+        "inherit",
+        "opus",
+        "sonnet",
+        "haiku",
+        "fable"
+      ],
+      "default": "inherit"
+    },
+    "reviewerModel": {
+      "type": "string",
+      "title": "Reviewer model / 审查模型",
+      "description": "Model for the code / security reviews a worker asks for; a model other than the worker's catches different mistakes. inherit keeps the session's choice · worker 派的代码 / 安全审查用的模型，和 worker 不同的模型能看出不同的问题；inherit 跟随会话",
+      "options": [
+        "inherit",
+        "opus",
+        "sonnet",
+        "haiku",
+        "fable"
+      ],
+      "default": "inherit"
     }
   },
   "homepage": "https://qiqll.github.io/claude-task/"

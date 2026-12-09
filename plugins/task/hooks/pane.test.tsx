@@ -1128,3 +1128,25 @@ test('one worker at a time: the recorded worker blocks any new dispatch while it
   expect(await dispatch()).not.toHaveProperty('deny')
   expect(files['/proj/.claude/auto/dispatched']).toBe('nonce=f6\nagent=new\noutput=/tmp/n\n')
 })
+
+test('the spawn of a loop worker, and of the review its recorded agent asks for, runs on the configured model', { options: { workerModel: 'sonnet', reviewerModel: 'haiku' } }, async ($, on) => {
+  const files: Record<string, string> = { ...FILES, '/proj/.claude/auto/dispatched': 'nonce=dd\nagent=ag-9\noutput=/tmp/o\n' }
+  const models: (string | undefined)[] = []
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('clock.now', () => ({ value: new Date(2026, 10, 15, 12, 0, 0).getTime() }))
+  on('fs.exists', (_$, e) => ({ value: e.path in files }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', (_$, e) => (files[e.path] === undefined ? { deny: 'ENOENT' } : { value: files[e.path]! }))
+  on('process.run', () => ({ deny: 'not macOS' }))
+  on('env.get', () => ({ value: undefined }))
+  on('agent.spawn', (_$, e) => {
+    models.push(e.model)
+    return { model: e.model ?? 'parent', agentId: 'x' }
+  })
+  const spawn = (more: Record<string, unknown>) => $.agent.spawn({ prompt: '', description: 'd', ...more } as never)
+  await spawn({ name: 'worker-T-071', subagentType: 'general-purpose', prompt: '交付任务 T-071。\n报告口令：dd\n' })
+  await spawn({ subagentType: 'code-reviewer', parentAgentId: 'ag-9' })
+  await spawn({ subagentType: 'code-reviewer', parentAgentId: 'someone-else' })
+  await spawn({ subagentType: 'Explore' })
+  expect(models).toEqual(['sonnet', 'haiku', undefined, undefined])
+})

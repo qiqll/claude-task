@@ -143,7 +143,8 @@ The loop sends a system notification when a task lands in "decision", "to verify
 Workers start fresh for every task and their context is dropped when they finish; the dispatcher session lives as long as the loop, so the plugin keeps it small:
 
 - **Quiet heartbeats.** Every 20 minutes the heartbeat runs `tick.sh`, which makes the checks a script can make (report in, watchdog, new drops, pool changed, expiry check due). Only when there is something to do does the dispatcher load the loop's rules; otherwise it answers `·`.
-- **Rules on demand.** Rarely used branches (recovery, failures and rollback, derived tasks, the watchdog) sit in their own files and are read only when reached. The acceptance checks other than the test run come back from `accept_checks.sh` as one line each.
+- **Rules on demand.** Rarely used branches (recovery, failures and rollback, derived tasks, the watchdog, a dirty tree at dispatch, unusual test verdicts) sit in their own files and are read only when reached. Rules several skills share (high-risk domains, reviewers, picking a task, tagging assumptions) live once in `plugins/task/shared/`. The acceptance checks other than the test run come back from `accept_checks.sh` as one line each.
+- **No full backlog reads.** Picking a task reads `pool.sh`'s list of open tasks without their notes (about a fifth of the backlog); a single row is read by line number when it is edited. Delivery notes keep only the assumptions you'd see in the result; the rest go into the evidence that is archived with the task.
 - **Auto clear.** Between turns, when the loop is running or waiting, this session is its dispatcher, it is only waiting (no task, or a worker running), and the context is past the `autoClear` setting (default `100k` tokens; `60k`, `150k`, or `off` in `/config`), the plugin compacts the conversation down to a status digest plus whatever you asked for that is not in a file yet. The dispatcher then reloads the rules with `/task:loop resume-after-clear` and carries on from the files. A compaction Claude Code starts itself also ends with the same digest. Mid-acceptance, halted, or in any other session, nothing is cleared.
 
 ## Pane and status line
@@ -220,6 +221,8 @@ To pin a language, set the task plugin's `language` to `zh` or `en` in `/config`
 ## Review gate and specialist agents
 
 Before delivering, `/task:next` and the worker send the change to `code-reviewer`, plus `security-analyst` when it touches auth, user input, uploads or crypto. If those agents aren't installed, the skills use a `general-purpose` subagent for the same read-only review. If your project's `CLAUDE.md` defines a stricter gate or test scope, the project wins.
+
+**Models.** In `/config`, the task plugin's `workerModel` sets the model the loop's workers run on and `reviewerModel` the one for the reviews a worker asks for (`inherit`, `opus`, `sonnet`, `haiku`, `fable`; default `inherit`, the session's choice). A cheaper worker saves tokens on routine tasks; a reviewer on a different model than the worker catches mistakes the worker's model shares. A model the dispatcher names in the call itself still wins. Reasoning effort is not set per agent.
 
 ## Migrating from the old version
 

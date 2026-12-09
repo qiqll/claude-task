@@ -834,3 +834,32 @@ export function clearDigest(snap: Snapshot, tokens: number, now: number, { resum
   )
   return lines.join('\n')
 }
+
+// ---------------------------------------------------------------- loop agent models
+
+/** What the `workerModel` / `reviewerModel` settings accept; `inherit` leaves the call's own choice. */
+export const MODEL_CHOICES = ['inherit', 'opus', 'sonnet', 'haiku', 'fable'] as const
+
+/** The spawn's parts the model choice reads. */
+export type LoopSpawn = { name?: string; parentAgentId?: string; subagentType: string; prompt: string; model?: string }
+
+/**
+ * The model the plugin's settings give this spawn, or undefined to leave it:
+ * `workerModel` for a worker the main loop sends (named `worker-T-0NN`, or
+ * carrying a 报告口令), `reviewerModel` for a review the running worker asks
+ * for (`code-reviewer`, `security-analyst`, or the read-only review prompt of
+ * shared/REVIEW.md). A model the call names itself wins; `inherit` and unknown
+ * values leave the call as it is.
+ */
+export function loopAgentModel(spawn: LoopSpawn, settings: { workerModel?: unknown; reviewerModel?: unknown }, worker: string | undefined): string | undefined {
+  if (spawn.model) return undefined
+  const pick = (v: unknown) => (typeof v === 'string' && v !== 'inherit' && (MODEL_CHOICES as readonly string[]).includes(v) ? v : undefined)
+  if (!spawn.parentAgentId) {
+    return /^worker-T-\d+\b/i.test(spawn.name ?? '') || /报告口令[：:]/.test(spawn.prompt) ? pick(settings.workerModel) : undefined
+  }
+  const review =
+    spawn.subagentType === 'code-reviewer' ||
+    spawn.subagentType === 'security-analyst' ||
+    (spawn.subagentType === 'general-purpose' && spawn.prompt.includes('只读审查'))
+  return worker && spawn.parentAgentId === worker && review ? pick(settings.reviewerModel) : undefined
+}

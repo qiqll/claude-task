@@ -23,6 +23,7 @@ import {
   verifyExpiry,
   parseCurrent,
   parseKv,
+  loopAgentModel,
   parseRunLog,
   parseSession,
   percent,
@@ -1249,6 +1250,18 @@ export const register: Register = (on, options) => {
       await claimDispatcher($, `/task:loop ${typeof input.args === 'string' ? input.args : ''}`).catch(() => undefined)
     }
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // workerModel / reviewerModel: the loop's worker and the reviews it asks for run on the chosen model.
+  // The worker is known by the agent the last dispatch recorded; a failed read leaves the spawn as it was.
+  on('agent.spawn', async ($, e, next) => {
+    let worker: string | undefined
+    if (e.parentAgentId) {
+      const root = await findRoot($, await $.clock.now())
+      worker = root ? parseKv(await readText($, `${root}/.claude/auto/dispatched`)).agent : undefined
+    }
+    const model = loopAgentModel(e, pluginOptions, worker)
+    return next(model ? { ...e, model } : e)
   }).catch(($, e, next) => next(e))
 
   // One nonce sends one worker. A failed guard lets the call through: it must not stop the loop dispatching.
