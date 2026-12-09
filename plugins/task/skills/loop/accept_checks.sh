@@ -96,7 +96,11 @@ if (( evidence )); then
     verdict="$(sed -n 's/^VERDICT: //p' "$ev.test" | tail -n 1)"
     tsec="$(time_sec "$ev.test")"
     # 输出尾部按 4 空格缩进成代码块：里面的 ``` 或 ### T-xxx 不会切断 dev-progress 的记录
-    { echo "开工提交 \`${start:0:7}\` · 定义指纹 \`${def_hash:-—}\` · 测试 ${verdict:-—}${tsec:+（耗时 ${tsec}s）}"; echo
+    # 报告的全部假设（backlog 备注只抄 [行为] 项，[实现] 项留在这里随证据归档）
+    assume="$(sed -n 's/^ASSUMPTIONS: //p' .claude/auto/report 2>/dev/null | head -n 1)"
+    { echo "开工提交 \`${start:0:7}\` · 定义指纹 \`${def_hash:-—}\` · 测试 ${verdict:-—}${tsec:+（耗时 ${tsec}s）}"
+      [[ -n "$assume" && "$assume" != "—" ]] && echo "假设：$assume"
+      echo
       grep -v '^VERDICT: ' "$ev.test" | grep -vE "$time_re" | sed 's/^/    /'; } >"$ev.md"
     grep -qF "| $task | EVIDENCE | start=${start:0:7} " .claude/auto/run.log 2>/dev/null ||
       printf '%s | %s | EVIDENCE | start=%s def=%s test=%s%s\n' "$(date '+%F %T')" "$task" "${start:0:7}" "${def_hash:-—}" "${verdict%% *}" "${tsec:+ testsec=$tsec}" >>.claude/auto/run.log

@@ -244,6 +244,8 @@ bash tests/launch_channels_test.sh  # LAUNCH.md §6 渠道表与调研文件一�
 bash tests/launch_schedule_test.sh  # LAUNCH.md §7 排期 / ref 参数与 docs/promo/traffic.sh
 bash tests/submissions_test.sh     # submissions.md 字段与各渠道表单一致
 bash tests/release_version_test.sh  # plugin.json 版本与 CHANGELOG、推广文案对齐
+bash tests/pool_test.sh             # pool.sh 挑任务用的未完成任务清单
+bash tests/evidence_test.sh         # accept_checks.sh --evidence 保留全部假设
 claude --plugin-dir plugins/task     # 从源码加载
 ```
 

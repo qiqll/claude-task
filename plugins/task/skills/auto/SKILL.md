@@ -38,13 +38,13 @@ argument-hint: "T-0NN（必填，由调度员指定）"
 
 ## Step 2: 风险判定（规则判定，不靠自评）
 
-**高风险领域**（命中任一）：数据库 schema / 迁移、认证授权 / token / 加密 / 密钥、计费 / 配额 / 价格、删除或批量改写数据、对外 API 的请求/响应契约、部署配置（Docker / Nginx / CI）、依赖增删升级。
+**高风险领域**：见 `${CLAUDE_PLUGIN_ROOT}/shared/RISK.md`（schema / 迁移、认证 / 加密、计费、删数据、对外 API 契约、部署配置、依赖）。
 
 | 情况 | 处理 |
 |------|------|
 | 任务描述已明确怎么做（包括高风险领域） | 照做 |
 | 存在 2+ 种合理做法、差异显著，且**落在高风险领域** | **不写代码**，返回 `RESULT: NEEDS_DECISION`，给出问题 + 选项（推荐项在前，每项写代价） |
-| 存在 2+ 种做法，但不在高风险领域 | 选最保守、改动最小、最易回退的做法，继续做；在 `ASSUMPTIONS` 里写明选了什么、放弃了什么，每条前标 `[实现]` 或 `[行为]`（判定见 `${CLAUDE_PLUGIN_ROOT}/skills/loop/VERIFY.md` §2.1：换成放弃的做法，需求方能在输出 / 格式 / 缺省值 / 文档规则 / 界面里看出差别的是 `[行为]`，拿不准也标 `[行为]`）；`[行为]` 的同时写进 `VERIFY_HUMAN` 一步「确认取舍：…」 |
+| 存在 2+ 种做法，但不在高风险领域 | 选最保守、改动最小、最易回退的做法，继续做；在 `ASSUMPTIONS` 里写明选了什么、放弃了什么，每条前标 `[实现]` 或 `[行为]`（判定见 `${CLAUDE_PLUGIN_ROOT}/shared/ASSUME.md`，不必读 VERIFY.md：换成放弃的做法，需求方能在输出 / 格式 / 缺省值 / 文档规则 / 界面里看出差别的是 `[行为]`，拿不准也标 `[行为]`）；`[行为]` 的同时写进 `VERIFY_HUMAN` 一步「确认取舍：…」 |
 | 缺凭据 / 依赖未就绪 / 必须人工操作 | 返回 `RESULT: BLOCKED`，写清卡在哪、需要谁做什么 |
 | 任务描述无法理解或自相矛盾 | 返回 `RESULT: NEEDS_DECISION` |
 
@@ -55,7 +55,7 @@ argument-hint: "T-0NN（必填，由调度员指定）"
 - **省上下文**：你的上下文要撑完整个任务。自己跑测试时用安静模式（如 `pytest -q --tb=short`），输出长就只看尾部（`… 2>&1 | tail -40`；这只限你自己看，报告里的 `TEST_CMD` 仍按第 6 条硬约束写）。要扫很多文件才能定位时派 `Explore` 子 agent 去找，只拿结论；不要整篇 Read 大文件，先 Grep 定位再按行读。
 - **开发中只跑相关测试**：写代码、调试、修 review 发现的过程中，只跑本任务改动 / 新增的测试文件（加上直接测被改模块的那几个文件），不要每改一处就跑完整 `TEST_CMD` 范围。完整范围在 Step 4.3 跑一次（review 修复之后）就够；4.3 之后又改了代码，再跑一次完整范围。这只省你自己的迭代时间，`TEST_CMD` 的覆盖要求（第 6 条）和调度员的重跑都不变。
 - **并行**：项目 `CLAUDE.md` 的测试口径写了并行参数（如 `pytest -n auto`，需项目已装 pytest-xdist）就照用，`TEST_CMD` 也可以带；没写就不要自己加，更不要为此装依赖（依赖增删属高风险）。带 `-n` 的 `TEST_CMD` 要写明路径参数，不得同时用 `-x` / `--exitfirst` / `--maxfail`（并行时先停在哪个失败上是随机的，和基线比对会误报新失败），也不得用 `-rN` / `--no-summary` 关掉 short test summary（调度员靠它取失败用例名，没有就判 `FAIL_UNPARSED`）。
-- 若环境里有对应的专业 agent 就派发（schema/迁移 → `database-performance-expert`；新模块 / 5+ 文件重构 → `software-architect`；新前端页面 → `elite-ui-ux-designer`），没有就自己按同样标准做；项目 `CLAUDE.md` 有调度规则的以项目为准。
+- 专业 agent 的派发按 `${CLAUDE_PLUGIN_ROOT}/shared/REVIEW.md`。
 - **能用命令判定的检查写成测试**：验收标准里凡是脚本能判的（输出、退出码、文件内容、解析结果…），写成 `TEST_CMD` 覆盖的测试用例，不要留给需求方手动跑。调度员会亲自重跑 `TEST_CMD`；它全过、又没有需人判断项时，任务直接自动验收关闭（VERIFY §2 规则 c）。只有命令证明不了的（界面样子、文案措辞、交互手感、仓库外的状态、`[行为]` 取舍是否合需求方意）才进 `VERIFY_HUMAN`。
 - **范围收敛**：只做本任务。顺手发现的问题不要顺手修 —— 写进报告 `DERIVED`。
 - 每完成一个逻辑单元就 commit（只 add 自己改的文件），message 带任务 ID。
@@ -63,9 +63,7 @@ argument-hint: "T-0NN（必填，由调度员指定）"
 
 ## Step 4: 退出门禁（强制）
 
-> **审查者**：下文 `code-reviewer` / `security-analyst` 指同名专业 agent。环境里没有时，改派 `general-purpose` 子 agent，提示它「只读审查 <范围> 的 diff，找正确性 / 安全问题，按 Critical/High/Medium/Low 分级，每条给文件:行、失败场景、修法，不改文件」。
-
-1. 派 `code-reviewer` 审查 `START_SHA..HEAD` 全部改动。涉及认证授权 / 用户输入 / 文件上传 / 加密时追加 `security-analyst`。
+1. 按 `${CLAUDE_PLUGIN_ROOT}/shared/REVIEW.md` 派审查者审 `START_SHA..HEAD` 全部改动。
    - **若你无法派发子 agent**（工具不可用或报错）：跳过本步与第 2 步，返回 `RESULT: GATE_PENDING_REVIEW`，由调度员代为审查后把发现发回给你继续修。
 2. 修复 High / Critical；Medium 能修则修，不修的写进 `DERIVED`；Low 标注跳过原因。修复独立 commit，前缀 `fix: review 修复 —`。
 3. 按 `TEST_CMD` 的完整范围重跑测试（开发中只跑相关文件的，这里是完整范围的那一次），对照基线：**不得出现新的失败**。新失败修不好 → 返回 `RESULT: FAILED`，不要硬交。

@@ -20,11 +20,8 @@ argument-hint: "[T-0NN] 可选，指定任务 ID；留空则由 AI 按优先级�
 ## Step 1: 挑任务
 
 0. **待验证到期检查**：循环不在跑时（判定见 `${CLAUDE_PLUGIN_ROOT}/skills/loop/VERIFY.md` 开头），按其 §3 执行，结果放进最后的简报。循环在跑就跳过——那是调度员的事。
-1. 读 `.claude/backlog.md`（全文，它很短）和 `.claude/dev-plan.md`。
-2. **若有任务处于「进行中」**：说明上次开工未收尾，读该任务的断点记录，继续做它，不要挑新的。除非需求方指定了别的 ID。
-3. **若 $ARGUMENTS 指定了 ID**：做那个。若它状态为「阻塞」，先向需求方确认阻塞是否已解除，不要闷头做。
-4. **否则自动挑选**：按 `dev-plan.md` 的「当前批次」顺位取第一个状态为「待开始」的（`待决策` 状态的跳过 —— 它们在等需求方答复，答复写在「待决策」表或备注里则先按答复改回 `待开始`）。若「当前批次」已过期（顺位任务都不在待办池了），按 `backlog.md` 优先级重新生成批次。
-5. **待办池全空或全阻塞**：不要找活干，不要自己想需求。输出待办池状态 + 阻塞原因清单，提示需求方录入新需求，然后结束。
+1. 读 `.claude/dev-plan.md`，跑 `bash ${CLAUDE_PLUGIN_ROOT}/skills/loop/pool.sh .claude/backlog.md` 看未完成任务清单（不带备注；要看某条的备注再 `grep -n` 定位读那一行）。
+2. 按 `${CLAUDE_PLUGIN_ROOT}/shared/PICK.md` 挑（`$ARGUMENTS` 指定的 ID 优先）。池空或全阻塞时，报告里附阻塞原因清单，提示需求方录入新需求。
 
 ## Step 2: 开工登记
 
@@ -43,7 +40,7 @@ argument-hint: "[T-0NN] 可选，指定任务 ID；留空则由 AI 按优先级�
 遵循项目 `CLAUDE.md` 的编码规范；项目若有开发指南（如 `.claude/dev-guide.md`）按其操作步骤执行。
 
 1. **按需读取上下文**。项目里的大型 registry / sprint 文档（通常几十到上百 KB）禁止全文读 —— 用 Grep 定位相关章节再读。
-2. **按需派发专业 Agent**：若环境里有对应的专业 agent 就派发（schema/迁移 → `database-performance-expert`；新模块 / 5+ 文件重构 → `software-architect`；新前端页面 → `elite-ui-ux-designer`），没有就自己按同样标准做；项目 `CLAUDE.md` 有调度规则的以项目为准。
+2. **按需派发专业 Agent**：按 `${CLAUDE_PLUGIN_ROOT}/shared/REVIEW.md`。
 3. **实施过程中每完成一个逻辑单元就 commit**，不要攒到最后。禁止 `git push`。
 4. 每次推进后更新 `dev-plan.md` 的「当前阶段」，这样中断后能续上。
 5. **遇到阻塞**（缺凭据、依赖未就绪、需人工操作）：
@@ -56,14 +53,10 @@ argument-hint: "[T-0NN] 可选，指定任务 ID；留空则由 AI 按优先级�
 
 按下列门禁执行（项目 `CLAUDE.md` 另有更严规定的，以项目为准）：
 
-> **审查者**：下文 `code-reviewer` / `security-analyst` 指同名专业 agent。环境里没有时，改派 `general-purpose` 子 agent，提示它「只读审查 <范围> 的 diff，找正确性 / 安全问题，按 Critical/High/Medium/Low 分级，每条给文件:行、失败场景、修法，不改文件」。
-
-
-1. 调 `code-reviewer` 审查本轮全部改动。
+1. 按 `${CLAUDE_PLUGIN_ROOT}/shared/REVIEW.md` 派审查者审本轮全部改动（含 `security-analyst` 的追加条件）。
 2. 修复 High / Critical；Medium 酌情；Low 标注跳过原因。
-3. 若任务涉及认证授权 / 用户输入 / 文件上传 / 加密，追加 `security-analyst`。
-4. 跑项目的回归测试（Python 项目 `pytest -x -q`，其他栈用项目 `CLAUDE.md` 指定的命令）。**测试失败必须处理** —— 若确认是既有失败（与本轮无关），用基线 worktree 验证（`bash ${CLAUDE_PLUGIN_ROOT}/skills/loop/verify_tests.sh <开工 SHA> '<测试命令>'` 会自动在开工版本的临时 worktree 里跑基线并比对；**不要用 `git stash`**，stash 栈跨 worktree 共享）后在简报里注明，不要笼统说"不相关"。脚本输出 `FLAKY` 说明新失败重跑后时红时绿：简报里列出这些用例，备注加 `⚠ flaky 测试：<用例>`（不会到期默认通过）；输出 `UNVERIFIABLE` 说明测试命令 `cd` 出了项目、或本任务新加的入口脚本没提交，没法比对：改用项目内路径 / 先提交入口脚本再跑。任务备注有 `验收方式：红转绿` 时加 `--red-green`（`verify_tests.sh --red-green <开工 SHA> '<测试命令>'`，测试命令去掉 `-x` / `--maxfail`：停在既有失败上，新测试就没跑到）：新增 / 改过的测试叠到开工版本上必须是红的，`FAIL_NOT_RED` / `RED_GREEN_AMBIGUOUS` 说明测试没证明覆盖了本次改动，补一个开工版本上会红的用例再交。
-5. 修复项独立 commit，message 前缀 `fix: review 修复 —`。
+3. 跑项目的回归测试（Python 项目 `pytest -x -q`，其他栈用项目 `CLAUDE.md` 指定的命令）。**测试失败必须处理** —— 若确认是既有失败（与本轮无关），用基线 worktree 验证（`bash ${CLAUDE_PLUGIN_ROOT}/skills/loop/verify_tests.sh <开工 SHA> '<测试命令>'` 会自动在开工版本的临时 worktree 里跑基线并比对；**不要用 `git stash`**，stash 栈跨 worktree 共享）后在简报里注明，不要笼统说"不相关"。脚本输出 `FLAKY` 说明新失败重跑后时红时绿：简报里列出这些用例，备注加 `⚠ flaky 测试：<用例>`（不会到期默认通过）；输出 `UNVERIFIABLE` 说明测试命令 `cd` 出了项目、或本任务新加的入口脚本没提交，没法比对：改用项目内路径 / 先提交入口脚本再跑。任务备注有 `验收方式：红转绿` 时加 `--red-green`（`verify_tests.sh --red-green <开工 SHA> '<测试命令>'`，测试命令去掉 `-x` / `--maxfail`：停在既有失败上，新测试就没跑到）：新增 / 改过的测试叠到开工版本上必须是红的，`FAIL_NOT_RED` / `RED_GREEN_AMBIGUOUS` 说明测试没证明覆盖了本次改动，补一个开工版本上会红的用例再交。
+4. 修复项独立 commit，message 前缀 `fix: review 修复 —`。
 
 ## Step 5: 归档与交付
 

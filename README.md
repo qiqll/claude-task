@@ -244,6 +244,8 @@ bash tests/launch_channels_test.sh  # LAUNCH.md §6 channel table vs. research f
 bash tests/launch_schedule_test.sh  # LAUNCH.md §7 schedule / ref params, docs/promo/traffic.sh
 bash tests/submissions_test.sh     # docs/promo/submissions.md fields vs. channel forms
 bash tests/release_version_test.sh  # plugin.json version vs. CHANGELOG and promo docs
+bash tests/pool_test.sh             # pool.sh open-task list used to pick tasks
+bash tests/evidence_test.sh         # accept_checks.sh --evidence keeps all assumptions
 claude --plugin-dir plugins/task     # load from source
 ```
 
