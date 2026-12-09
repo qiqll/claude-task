@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# reflect_data.sh：/task:reflect 的取数。异常事件只按事件列判（描述里出现 FAILED 不算）、重复派发按 nonce 计、
+#   审查返工按任务计提交数、待决策 / 失败与打回取自 backlog、--since 与 .claude/auto/reflected 限定范围、中文截断不切坏字符。
+#   用法：bash tests/reflect_data_test.sh（在仓库任意位置运行，需要 git、perl）
+set -uo pipefail
+
+rd="$(cd "$(dirname "$0")/.." && pwd)/plugins/task/skills/reflect/reflect_data.sh"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+fails=0
+eq() { if [[ "$3" == "$2" ]]; then echo "ok   $1"; else echo "FAIL $1：期望「$2」，实际「$3」"; fails=$((fails + 1)); fi; }
+section() { awk -v h="## $1" '$0 == h {on=1; next} /^## /{on=0} on' <<<"$out"; }
+
+cd "$tmp" || exit 1
+git init -q . && git config user.email t@t && git config user.name t
+mkdir -p .claude/auto
+cat > .claude/backlog.md <<'MD'
+## P1 — 重要
+
+| ID | 任务 | 模块 | 状态 | 依赖 | 备注 |
+|----|------|------|------|------|------|
+| T-001 | a | m | 待开始 | — | 验收：x · 自动失败×1：超时 · 打回（2026-12-02）：颜色不对 |
+| T-002 | b | m | 待开始 | — | 验收：y |
+
+## 待决策
+
+| 任务 | 问题 | 选项（推荐在前） | 挂起时间 |
+|------|------|-----------------|---------|
+| T-002 | 超限按扩列还是拒绝？ | A / B | 2026-12-02 |
+MD
+cat > .claude/auto/run.log <<'L'
+2026-11-01 10:00:00 | T-000 | DISPATCH | nonce=aa
+2026-11-01 10:30:00 | T-000 | FAILED→待开始 | 旧的
+2026-12-01 10:00:00 | T-001 | DISPATCH | nonce=bb
+2026-12-01 10:00:01 | T-001 | DISPATCH | nonce=bb
+2026-12-01 10:20:00 | T-001 | DONE→待验证 | commits 2 | 20m | 衍生 0 | 中位周期计入带括号 FAILED
+2026-12-01 11:00:00 | T-002 | DISPATCH | nonce=cc
+2026-12-01 11:05:00 | T-002 | WATCHDOG | IDLE out=31m | 已催促
+2026-12-01 12:00:00 | STOP | 池空
+L
+git commit -q --allow-empty -m "feat: T-001 a"
+git commit -q --allow-empty -m "fix: review 修复 — T-001 $(printf '边界%.0s' {1..80})"
+git commit -q --allow-empty -m "fix: review 修复 — T-001 再修"
+
+out="$(bash "$rd" --since 2026-12-01)"
+eq "范围按 --since 计任务" "起：2026-12-01 · 止：$(date +%F) · 派发过的任务 2 个" "$(section 范围)"
+eq "异常事件只认事件列" "2026-12-01 11:05:00 | T-002 | WATCHDOG | IDLE out=31m | 已催促
+2026-12-01 12:00:00 | STOP | 池空" "$(section 异常事件)"
+eq "重复派发" "T-001 nonce=bb × 2" "$(section 重复派发)"
+eq "审查返工计数" "T-001 × 2" "$(section 审查返工 | sed 's/ · .*//')"
+eq "截断不切坏中文" "1" "$(section 审查返工 | perl -CSD -ne 'print /\x{FFFD}/ ? 0 : 1')"
+eq "待决策" "T-002 · 超限按扩列还是拒绝？" "$(section 待决策)"
+eq "失败与打回" "T-001 · 自动失败×1：超时
+T-001 · 打回（2026-12-02）：颜色不对" "$(section 失败与打回)"
+eq "规则体量有 loop 技能且不重复" "1" "$(section 规则体量 | grep -c 'skills/loop/SKILL.md$')"
+
+echo 2026-12-02 > .claude/auto/reflected
+out="$(bash "$rd")"
+eq "缺省从上次反思之后算" "起：2026-12-02 · 止：$(date +%F) · 派发过的任务 0 个" "$(section 范围)"
+eq "没有内容写「无」" "无" "$(section 重复派发)"
+
+bash "$rd" --since 12/01 >/dev/null 2>&1; eq "日期格式错误退出码 2" 2 "$?"
+(cd / && bash "$rd" >/dev/null 2>&1); eq "不在项目根退出码 2" 2 "$?"
+
+(( fails == 0 )) && echo "全部通过" || { echo "失败 $fails 项"; exit 1; }

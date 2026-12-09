@@ -140,7 +140,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 ## E. 停机
 
-不再派发。CronDelete 本项目的心跳（prompt 含 `tick.sh` 的那条，旧版 `/task:loop tick` 也删）；`run.log` 追加 `<时间> | STOP | <原因>`；按「通知需求方」发通知（去重键 `STOP:<run_started>`，消息如「循环已停机：<原因>；待决策 N · 待验证 N」）；输出总结：本次交付列表、**待决策清单（问题 + 选项）**、阻塞清单、待验证数、`refs/auto-failed/*` 留存。STOP 文件保留到下次 `/task:loop`。
+不再派发。CronDelete 本项目的心跳（prompt 含 `tick.sh` 的那条，旧版 `/task:loop tick` 也删）；`run.log` 追加 `<时间> | STOP | <原因>`；按「通知需求方」发通知（去重键 `STOP:<run_started>`，消息如「循环已停机：<原因>；待决策 N · 待验证 N」）；输出总结：本次交付列表、**待决策清单（问题 + 选项）**、阻塞清单、待验证数、`refs/auto-failed/*` 留存；本次交付 ≥ 5 个、或有失败 / 打回 / 重复派发时，末尾建议一句「可以跑 /task:reflect 看看有没有反复出现的问题」。STOP 文件保留到下次 `/task:loop`。
 
 ## 心跳（`/task:loop tick <tick.sh 输出>`）
 

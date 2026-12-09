@@ -101,6 +101,7 @@ Then update the task plugin from the `/plugin` menu (or run `claude plugin updat
 | `/task:next [T-NNN]` | Manual single step: implements one task → review gate → commit → "to verify", then stops |
 | `/task:loop [max=10] [hours=8]` | Autonomous loop: the main session only dispatches; each task goes to a background worker (`/task:auto`) and is accepted after the tests are re-run |
 | `/task:status [T-0NN]` | Overview: counts per priority, decisions, blockers, suggested next step. With an ID: that task's timeline (dispatch/delivery log lines, commits, derived tasks, `refs/auto-failed/*`, decision answers) |
+| `/task:reflect [--since YYYY-MM-DD]` | Looks back over the run log, git history and pool: finds problems that keep coming back and proposes structural fixes (a script check, test or hook rather than more prose), plus written rules a script already enforces and can go. Read-only; what you approve is recorded as tasks |
 | `/task-dash [report [all]\|inline\|off\|on]` | Opens the side pane in fullscreen layout; otherwise prints a full snapshot into the conversation. `report all` lists every task; `off`/`on` hides or restores the status line |
 | `qtask "…"` | Sends a task or decision to a running loop from your own terminal (separate install, see below) |
 
@@ -250,6 +251,7 @@ bash tests/release_version_test.sh  # plugin.json version vs. CHANGELOG and prom
 bash tests/pool_test.sh             # pool.sh open-task list used to pick tasks
 bash tests/evidence_test.sh         # accept_checks.sh --evidence keeps all assumptions
 bash tests/auto_accept_test.sh      # auto_accept.sh: auto-acceptance rules a / b / c
+bash tests/reflect_data_test.sh     # reflect_data.sh: /task:reflect signal summary
 claude --plugin-dir plugins/task     # load from source
 ```
 
