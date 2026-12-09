@@ -29,10 +29,12 @@ VERIFY_MACHINE: TEST_CMD 覆盖了全部验收检查
 VERIFY_HUMAN: $6
 DERIVED:
 $7
+GATE: code-reviewer 无发现；已修 —；未复现 —；跳过 —
 BRIEF:
 做完了
 === END REPORT ===
 R
+  printf 'task=T-001\nnonce=ab12\ndef_hash=%s\n' "$(shasum -a 256 < .claude/auto/def | cut -c1-16)" > .claude/auto/current
 }
 run() { bash "$aa" .claude/auto/checks "VERDICT: ${1:-PASS}" ${2:-}; }
 base() { setup "$CHECKS_OK" "" "验收：跑 \`x\` 全过" P2 "—" "—" "—" backlog; }
@@ -74,7 +76,28 @@ eq "worker 换了验收标准" "AUTO no 验收标准与任务行不一致" "$(ru
 base; sed -i.bak 's/^VERIFY_HUMAN: .*/VERIFY_HUMAN: 打开面板看颜色/' .claude/auto/report
 eq "有需人判断项" "AUTO no 有需人判断项" "$(run)"
 base; rm .claude/auto/def
-eq "没有冻结定义：不免验" "AUTO no 定义未冻结（旧版派发）" "$(run | sed 's/、.*//')"
+eq "没有冻结定义：不免验" "AUTO no 冻结的任务定义缺失或对不上" "$(run | sed 's/、.*//')"
+
+# ---- 宁严勿宽（review 修复）
+for w in '- [P2] 修 y | 级别：High' '- [P2] 修 y | 级别 high' $'- [P2] 修 y | 级别 安全\n  CRITICAL'; do
+  setup "$CHECKS_OK" "" "验收：x" P2 "—" "—" "$w" backlog
+  eq "DERIVED 的 High/Critical 各种写法：$(printf '%s' "$w" | head -1)" "AUTO no 遗留未修 High/Critical" "$(run)"
+done
+base; sed -i.bak 's/^DERIVED:$/DERIVED: - [P2] 修 y | 级别 Critical/' .claude/auto/report
+eq "DERIVED 写在同一行" "AUTO no 遗留未修 High/Critical" "$(run)"
+base; sed -i.bak 's/未复现 —/未复现 H1 并发场景跑不出/' .claude/auto/report
+eq "审查发现未复现" "AUTO no 审查发现未复现未修" "$(run)"
+base; sed -i.bak 's/^NONCE: ab12/NONCE: zz99/' .claude/auto/report
+eq "报告口令对不上：按有 [行为] 假设、需人判断处理" "AUTO no 有影响行为的取舍（[行为] 假设）" "$(run)"
+base; { printf '=== TASK-AUTO REPORT ===\nNONCE: ab12\nTASK: T-001\nDERIVED: —\n=== END REPORT ===\n'; cat .claude/auto/report; } > r && mv r .claude/auto/report
+sed -i.bak 's/^DERIVED:$/DERIVED: - [P2] 修 y | 级别 Critical/' .claude/auto/report
+eq "多个报告块只认最后一块" "AUTO no 遗留未修 High/Critical" "$(run)"
+setup "${CHECKS_OK/UI no/UI yes}" "验收方式：非自动" "验收：跑 \`x\` 全过" P3 "—" "看界面" "—" backlog
+eq "「非自动」不算规则 b" "AUTO no 有需人判断项、改了界面 / 文案文件" "$(run)"
+base; echo "优先级=P0" >> .claude/auto/def
+eq "冻结定义指纹对不上：不免验" "AUTO no 冻结的任务定义缺失或对不上" "$(run)"
+setup "$CHECKS_OK" "" "验收：" P2 "—" "—" "—" backlog
+eq "空验收标准不算一致" "AUTO no 验收标准与任务行不一致" "$(run)"
 
 bash "$aa" nope 'VERDICT: PASS' >/dev/null 2>&1; eq "用法错误退出码 2" 2 "$?"
 

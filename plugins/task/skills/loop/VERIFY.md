@@ -25,8 +25,8 @@
 
 - 测试检查结果是 `PASS`（`PASS_PREEXISTING` 不行）。
 - `check_test_weakening.sh` 退出码 0 且**没有任何 WARN**（即 `accept_checks.sh` 输出 `WEAKEN OK`；只改测试的 diff 最容易把测试改弱，有理由的 WARN 也不行）。
-- 未命中高风险区域（`RISK NONE`）；任务定义没被改（`DEF OK` 或 `DEF NONE`）；本轮没往「待决策」表加行；报告 `ASSUMPTIONS` 没有影响行为的取舍（`verify_split.sh` 输出 `ASSUME NONE` 或 `ASSUME IMPL <n>`，判定见 §2.1）。
-- 报告 `DERIVED` 里没有 `级别` 为 High / Critical 的遗留（loop SKILL「未修的 High / Critical」）。
+- 未命中高风险区域（`RISK NONE`）；任务定义没被改且冻结文件与指纹一致（`DEF OK`；旧版派发的 `DEF NONE` 不免验）；本轮没往「待决策」表加行；报告 `ASSUMPTIONS` 没有影响行为的取舍（`verify_split.sh` 输出 `ASSUME NONE` 或 `ASSUME IMPL <n>`，判定见 §2.1）。
+- 报告 `DERIVED` 里没有 High / Critical 字样（loop SKILL「未修的 High / Critical」；脚本不区分写法，宁严勿宽），`GATE` 里没有「未复现」的审查发现。
 - 备注里没有 `外部验证：` 子句（证据在本仓库之外的，测试比对证明不了，必须人看）。
 
 **再满足下面任一条**，就免人工验收：
@@ -53,7 +53,7 @@
    `git log -1 --format=%as -E --grep='^docs\(task\): T-0NN 自动交付'`；
    为空则取 `git log --format='%as %s' -E --grep='T-0NN([^0-9]|$)' | grep -v ' docs(task):' | head -1` 的日期；
    仍为空记今天。写成 `待验证起：YYYY-MM-DD（推断）`。推断偏晚是保守方向（晚关不早关）。
-2. **不默认通过的**：备注含 `⚠ 高风险区域改动`、`⚠ 测试有改动`、`⚠ flaky 测试`、`外部验证：` 或 `默认通过：否` → 不预告、不关闭。到期那天在本次检查的输出和通知里提醒一次（去重键 `VERIFY-HOLD:T-0NN:<待验证起>`），之后只在 `/task:status` 里列出。
+2. **不默认通过的**：备注含 `⚠ 高风险区域改动`、`⚠ 审查未复现`、`⚠ 测试有改动`、`⚠ flaky 测试`、`外部验证：` 或 `默认通过：否` → 不预告、不关闭。到期那天在本次检查的输出和通知里提醒一次（去重键 `VERIFY-HOLD:T-0NN:<待验证起>`），之后只在 `/task:status` 里列出。
 3. **预告**：已挂天数 `d = 今天 - 待验证起` ≥ N-1，且没有 `超时预告` → 写 `超时预告：YYYY-MM-DD HH:MM`（现在），记入本次预告列表。存量任务第一次检查时往往已超期，同样先预告，**不跳过预告直接关**。
 4. **关闭**：有 `超时预告`，距预告时刻已满 24 小时（只有日期的旧写法按当天 00:00 算），且 d ≥ N → 先做证据检查：
    - 收集交付提交：备注「自动交付…commits …」里的 SHA，加上 `git log --format='%H %s' -E --grep='T-0NN([^0-9]|$)' | grep -v ' docs(task):'` 查到的提交（每次都查，不管第 1 步有没有跑）。
