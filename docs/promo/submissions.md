@@ -1,6 +1,6 @@
 # 收录渠道提交材料（可直接粘贴）
 
-渠道清单、门槛、核实状态以 [LAUNCH.md §6](LAUNCH.md#6-插件目录与发布渠道) 为准，本文只放「提交时往表单里填什么」。口径来自 [messaging.md](messaging.md)，对齐 0.3.16（以 `plugins/task/.claude-plugin/plugin.json` 为准），不越过「诚实边界」：不写并行、不写全自动验收、不写「上架后在 Discover 里能搜到」。
+渠道清单、门槛、核实状态以 [LAUNCH.md §6](LAUNCH.md#6-插件目录与发布渠道) 为准，本文只放「提交时往表单里填什么」。口径来自 [messaging.md](messaging.md)，对齐 0.4.0（以 `plugins/task/.claude-plugin/plugin.json` 为准），不越过「诚实边界」：不写并行、不写全自动验收、不写「上架后在 Discover 里能搜到」。
 
 - 字段名照抄各渠道表单 / 页面上的原文（英文表单保留英文字段名），字段来源写在每节开头；「字段核实」写的是 2026-12-07 读表单 / 页面的结果，「未核实」的提交前自己点进去对一遍。
 - 通用信息：仓库 https://github.com/qiqll/claude-task ；落地页 https://qiqll.github.io/claude-task/ ；作者 qiqll（https://github.com/qiqll ）；MIT；安装 `/plugin install task --marketplace qiqll/claude-task`。

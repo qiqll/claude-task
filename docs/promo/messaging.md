@@ -5,7 +5,7 @@
 - 安装命令：`/plugin install task --marketplace qiqll/claude-task`
 - 仓库：https://github.com/qiqll/claude-task
 - 落地页：https://qiqll.github.io/claude-task/ （GitHub Pages，`main` 分支 `/docs` 目录）
-- 文案对齐版本：0.3.16（以 `plugins/task/.claude-plugin/plugin.json` 为准；发新版后按文末「能力覆盖清单」补齐各文件）
+- 文案对齐版本：0.4.0（以 `plugins/task/.claude-plugin/plugin.json` 为准；发新版后按文末「能力覆盖清单」补齐各文件）
 
 ## 一句话
 
@@ -103,3 +103,6 @@
 | 派发前脏工作区提醒、`requireCleanTree` | 0.3.16 | ✓ | — | — | — |
 | 测试占比指标 | 0.3.16 | ✓ | — | — | — |
 | 绿基线缓存、开发中只跑相关测试 | 0.3.16 | — | — | — | — |
+| 调度员上下文减半：挑任务读 `pool.sh` 清单、规则按需读、共享规则只写一份 | 0.4.0 | ✓ | — | — | — |
+| 同一时间只放行一个 worker、一个口令只派一次（插件钩子强制） | 0.4.0 | — | — | — | — |
+| worker / 审查分别选模型（`workerModel` / `reviewerModel`） | 0.4.0 | ✓ | — | — | — |
