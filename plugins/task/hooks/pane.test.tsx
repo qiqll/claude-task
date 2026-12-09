@@ -1150,3 +1150,34 @@ test('the spawn of a loop worker, and of the review its recorded agent asks for,
   await spawn({ subagentType: 'Explore' })
   expect(models).toEqual(['sonnet', 'haiku', undefined, undefined])
 })
+
+test('a configured model that cannot start falls back to the call\'s own choice with a toast; outside a task pool nothing is rewritten', { options: { workerModel: 'fable' } }, async ($, on) => {
+  const files: Record<string, string> = { ...FILES }
+  const models: (string | undefined)[] = []
+  const toasts: string[] = []
+  let cwd = '/proj'
+  on('session.cwd', () => ({ value: cwd }))
+  on('clock.now', () => ({ value: new Date(2026, 10, 15, 12, 0, 0).getTime() }))
+  on('fs.exists', (_$, e) => ({ value: e.path in files }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', (_$, e) => (files[e.path] === undefined ? { deny: 'ENOENT' } : { value: files[e.path]! }))
+  on('process.run', () => ({ deny: 'not macOS' }))
+  on('env.get', () => ({ value: undefined }))
+  on('ui.toast', (_$, e) => {
+    toasts.push(String((e as unknown as { text?: string }).text ?? JSON.stringify(e)))
+    return { value: undefined }
+  })
+  on('agent.spawn', (_$, e) => {
+    models.push(e.model)
+    return e.model === 'fable' ? { deny: 'model not available' } : { model: 'parent', agentId: 'x' }
+  })
+  const worker = () => $.agent.spawn({ name: 'worker-T-071', subagentType: 'general-purpose', description: 'd', prompt: '交付任务 T-071。\n报告口令：dd\n' } as never)
+  expect(await worker()).toMatchObject({ agentId: 'x' })
+  expect(models).toEqual(['fable', undefined])
+  expect(toasts.join('\n')).toContain('fable')
+
+  cwd = '/elsewhere'
+  models.length = 0
+  await worker()
+  expect(models).toEqual([undefined])
+})

@@ -1106,6 +1106,15 @@ async function recordDispatch($: EngineInterface, d: Dispatch, answer: unknown) 
   await $.fs.write(`${d.base}/current`, [...kept, `agent=${agent}`, ...(output ? [`output=${output}`] : [])].join('\n') + '\n')
 }
 
+/** The model the plugin's settings give this spawn (loopAgentModel), only inside a project with a task pool. */
+async function choice($: EngineInterface, e: Parameters<typeof loopAgentModel>[0]): Promise<string | undefined> {
+  if (!loopAgentModel(e, pluginOptions, e.parentAgentId)) return undefined
+  const root = await findRoot($, await $.clock.now())
+  if (!root) return undefined
+  const worker = e.parentAgentId ? parseKv(await readText($, `${root}/.claude/auto/dispatched`)).agent : undefined
+  return loopAgentModel(e, pluginOptions, worker)
+}
+
 // ---------------------------------------------------------------- dispatcher auto clear
 
 /** The module's options, for the timer's checks. */
@@ -1254,14 +1263,15 @@ export const register: Register = (on, options) => {
 
   // workerModel / reviewerModel: the loop's worker and the reviews it asks for run on the chosen model.
   // The worker is known by the agent the last dispatch recorded; a failed read leaves the spawn as it was.
+  // A spawn the chosen model cannot start (not offered by the provider, refused by policy) goes again on the call's own choice.
   on('agent.spawn', async ($, e, next) => {
-    let worker: string | undefined
-    if (e.parentAgentId) {
-      const root = await findRoot($, await $.clock.now())
-      worker = root ? parseKv(await readText($, `${root}/.claude/auto/dispatched`)).agent : undefined
-    }
-    const model = loopAgentModel(e, pluginOptions, worker)
-    return next(model ? { ...e, model } : e)
+    const model = await choice($, e)
+    if (!model) return next(e)
+    const tried = await next({ ...e, model }).catch(() => ({ deny: 'error' }) as const)
+    if (!('deny' in tried) || !tried.deny) return tried
+    await currentStrings($)
+    $.ui.toast(L.modelFallback(model))
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   // One nonce sends one worker. A failed guard lets the call through: it must not stop the loop dispatching.

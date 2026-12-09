@@ -121,6 +121,7 @@ const zh = {
   dispatchUnregistered: (task: string, nonce: string, current: string) =>
     `派发 worker-${task} 前须先写 .claude/auto/current（task 与 nonce 要和 prompt 一致，phase=running），这次调用已拦下。` +
     `prompt 里的任务 / 口令：${task} / ${nonce}，current 里的：${current}。按 B7 先写 current 再派发。`,
+  modelFallback: (model: string) => `模型 ${model} 起不来（task 插件的 workerModel / reviewerModel 设置），这次改用会话的模型`,
   noAgents: '本会话还没有派发子代理。/task:loop 派出执行者后会出现在这里。',
   events: '最近流水',
   noEvents: '还没有运行记录。',
@@ -221,6 +222,7 @@ const en: Strings = {
   dispatchUnregistered: (task, nonce, current) =>
     `Write .claude/auto/current before sending worker-${task} (task and nonce matching the prompt, phase=running); this call was blocked. ` +
     `Prompt task / nonce: ${task} / ${nonce}; current has: ${current}. Per B7, write current first, then dispatch.`,
+  modelFallback: model => `Model ${model} could not start (the task plugin's workerModel / reviewerModel); this agent runs on the session's model instead`,
   noAgents: 'No subagents yet this session. Workers sent by /task:loop show up here.',
   events: 'Recent log',
   noEvents: 'No runs logged yet.',
