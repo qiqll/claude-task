@@ -2,6 +2,11 @@
 
 All notable changes to the `task` plugin. Versions follow [semver](https://semver.org/); the version in `plugins/task/.claude-plugin/plugin.json` is what Claude Code uses to detect updates.
 
+## Unreleased
+
+- Auto acceptance by script: the new `auto_accept.sh` implements VERIFY §2 (common conditions, then rules a / b / c) from the saved `accept_checks.sh` output, the test verdict, the worker report and the frozen task definition, and prints `AUTO a|b|c` or `AUTO no <reasons>`. The dispatcher runs it instead of reading `VERIFY.md` on every delivery, and writes the reasons into `怎么验` when a task goes to 待验证. The rules themselves are unchanged; `tests/auto_accept_test.sh` covers each one.
+- Reviews report only what they can show: reviewers are asked for problems this change introduces (not ones already on the base, not style or naming, not risks that need a future change), and for a reproduction of each High / Critical (command with actual and expected output, or a concrete failing scenario); no findings is a valid answer. The worker reruns each High / Critical first, turning it into a failing test where it can; one it cannot reproduce is reported as `未复现` in `GATE` and not fixed. Security findings are never dropped for not reproducing.
+
 ## 0.4.0 — 2026-12-09
 
 Token milestone. A dispatch round (load the loop rules, pick a task) reads about half what it did: in this repo 65K bytes before (loop skill 35K + whole backlog 22K + `/task:next` skill 8K), 34K now (loop skill 29K + `pool.sh` list 4K + `shared/PICK.md` 1K). A worker tagging its assumptions reads a 1K rule instead of the 14K `VERIFY.md`. Workers and the reviews they ask for can run on a model of your choice.

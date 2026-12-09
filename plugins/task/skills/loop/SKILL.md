@@ -13,7 +13,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 **上下文自动清理**：你只是在等（无 current，或 `phase=running` / `review_pending`）且上下文超过插件设置 `autoClear`（默认 100k）时，插件会把对话压缩成状态摘要，之后按摘要提示用 Skill 调用 `task:loop`（参数 `resume-after-clear`）。所以**要记住的东西一律写进文件**（current / backlog / inbox / run.log），不要只留在对话里。
 
-`$SK` = `${CLAUDE_PLUGIN_ROOT}/skills/loop`（含 `tick.sh`、`pool.sh`、`accept_checks.sh`、`verify_tests.sh`、`verify_split.sh`、`check_test_weakening.sh`、`worker_progress.sh`、`notify.sh`）。
+`$SK` = `${CLAUDE_PLUGIN_ROOT}/skills/loop`（含 `tick.sh`、`pool.sh`、`auto_accept.sh`、`accept_checks.sh`、`verify_tests.sh`、`verify_split.sh`、`check_test_weakening.sh`、`worker_progress.sh`、`notify.sh`）。
 
 不常走的分支拆在旁边的文件里，**走到时才 Read**，下文写「按 X §N」的地方照做：
 
@@ -96,7 +96,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 **C1. `RESULT: DONE` 的机器验收**（全部亲自跑，任一不过就降级；结论同时命中几类时取最重的：FAILED 类 > 待决策 > 待验证 > 已完成。所以挂了待决策的检查项也照样跑完测试，FAILED 才会回滚）：
 
-1. `bash $SK/accept_checks.sh .claude/auto/current '<报告 COMMITS 原文>'` —— 一次跑完提交归属、越界、任务定义、遗留、测试改弱、高风险区域，只输出结论行：
+1. `bash $SK/accept_checks.sh .claude/auto/current '<报告 COMMITS 原文>' | tee .claude/auto/checks`（输出留给自动验收判定用） —— 一次跑完提交归属、越界、任务定义、遗留、测试改弱、高风险区域，只输出结论行：
 
 | 输出 | 处理 |
 |------|------|
@@ -120,7 +120,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 **未修的 High / Critical**：报告 `DERIVED` 里有任何一条 `级别` 是 High / Critical（安全的和一般的都算），就不判自动验收，结论直接 `待验证`，备注加 `默认通过：否；⚠ 遗留未修 High/Critical：<条目一句话>`。这类问题必须由人看过，不能靠超时关掉。
 
-全过 → 先按 VERIFY §2 判自动验收：命中 → 结论 `已完成`（关闭方式 `自动验收（规则 a|b|c）`）；否则结论 `待验证`。两种都在备注追加「自动交付（日期）：commits <短 sha …>；机器验收：<测试结论词，如 PASS>；假设：<只抄 `[行为]` 项，没有写 —>」（`[实现]` 项和测试细节不进 backlog：C4 第 1 步的证据文件会带上全部假设，归档时随证据进 `dev-progress.md`）；进待验证的再按 VERIFY §1 写 `待验证起` 与 `怎么验`（取第 3 步的 `HOWTO`；`HOWTO —` 时按 §1 写未免验原因，不再让需求方重跑你跑过的命令）。
+全过 → 跑 `bash $SK/auto_accept.sh .claude/auto/checks '<verify_tests.sh 的 VERDICT 行>'`（本轮往「待决策」表加过行时末尾加 `--decision-added`；脚本实现 VERIFY §2，**不必读 VERIFY.md**）：`AUTO a|b|c` → 结论 `已完成`（关闭方式 `自动验收（规则 a|b|c）`）；`AUTO no <原因>` → 结论 `待验证`。两种都在备注追加「自动交付（日期）：commits <短 sha …>；机器验收：<测试结论词，如 PASS>；假设：<只抄 `[行为]` 项，没有写 —>」（`[实现]` 项和测试细节不进 backlog：C4 第 1 步的证据文件会带上全部假设，归档时随证据进 `dev-progress.md`）。进待验证的：先删掉备注里旧的 `待验证起：` `超时预告：` `怎么验：` `后续迹象：` 子句（打回重做后不沿用；`⚠ flaky 测试：` 本轮没再出现 flaky 才删），再追加 `待验证起：<今天 YYYY-MM-DD>` 和 `怎么验：<第 3 步的 HOWTO 原样，脚本已转好格式>`；`HOWTO —` 时写 `怎么验：机器检查已由调度员重跑通过，未免验原因：<AUTO no 后的原因> → 看这部分改动`。格式细节（自己补写的步骤）见 VERIFY §1。
 
 **C2. 其他结果**（`RESULT` 不是 `DONE`，以及 FAILED / 超时 / 停滞 / 无报告）：Read `$SK/OUTCOMES.md` 按 §1 定结论；FAILED 类结论的回滚按 §2。
 
@@ -129,7 +129,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 **C4. 落盘**（顺序不可换）：
 1. 写 `phase=accepted`，并把结论（最终状态 + 备注要点）写进 current 的 `verdict=` 行。结论是 `待验证` / `已完成`（DONE 过了验收）→ `bash $SK/accept_checks.sh --evidence .claude/auto/current`（合成 `.claude/auto/evidence/T-0NN.md`、`run.log` 记 `EVIDENCE` 行，带 `testsec=` 测试耗时，面板据此算测试占比；重跑无副作用）；其他结论 `bash $SK/accept_checks.sh --testtime .claude/auto/current`（测试跑过的往 `run.log` 记 `TESTTIME` 行，失败 / 超时的测试耗时也计入测试占比；然后删掉该任务的证据文件；重跑无副作用）。
 2. 改 backlog（结论 + 衍生）、`dev-plan.md` 清空「进行中任务」并刷新「当前批次」；「最后更新」只写日期 + 本任务一句话（历史在 `run.log` / `dev-progress.md`）。结论 `已完成`（自动验收）→ 同时按 VERIFY §4 归档（删 backlog 行、写 dev-progress）。commit `docs(task): T-0NN 自动交付<结果>`（只 add backlog / dev-plan，归档时加 dev-progress）。
-3. 更新 session：DONE→待验证 或 DONE→已完成 时 `done+1, noprog=0`；无进展类 `noprog+1`；其他不变。删 current 和 `.claude/auto/report`。`run.log` 追加 `<时间> | T-0NN | <RESULT>→<最终状态> | commits <n> | <耗时> | 衍生 <n> | <一句话>`（自动验收写 `DONE→已完成（自动验收）`）。
+3. 更新 session：DONE→待验证 或 DONE→已完成 时 `done+1, noprog=0`；无进展类 `noprog+1`；其他不变。删 current、`.claude/auto/report` 和 `.claude/auto/checks`。`run.log` 追加 `<时间> | T-0NN | <RESULT>→<最终状态> | commits <n> | <耗时> | 衍生 <n> | <一句话>`（自动验收写 `DONE→已完成（自动验收）`）。
 4. 给需求方 3–6 行简报：结果、改了什么、请怎么验证（来自 `BRIEF` / `HOWTO`，只列人要看的，不列你已重跑过的命令）；自动验收的写明「已免验关闭（规则 a|b|c），有问题随时 `qtask -d T-0NN 打回：…`」；进了待决策的把问题和选项直接贴出来。
 5. 最终状态是 `待决策` / `待验证` / `阻塞`，或本轮往「待决策」表加了行（遗留文件、测试改动需确认等）→ 按「通知需求方」发**一条**通知（多件事合并成一句），去重键 `T-0NN:<最终状态>:<nonce>`。
 6. 回到 B（同一回合内继续）。

@@ -19,6 +19,8 @@
 
 ## 2. 自动验收（只在 loop C1 全过之后判定；`/task:next` 没有这一步，交付一律进待验证）
 
+本节由 `auto_accept.sh` 实现，调度员跑脚本即可（`tests/auto_accept_test.sh` 逐条覆盖）；改规则时两边一起改。
+
 **公共条件**（全部满足才继续往下判）：
 
 - 测试检查结果是 `PASS`（`PASS_PREEXISTING` 不行）。

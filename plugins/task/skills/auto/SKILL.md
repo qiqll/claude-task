@@ -65,7 +65,7 @@ argument-hint: "T-0NN（必填，由调度员指定）"
 
 1. 按 `${CLAUDE_PLUGIN_ROOT}/shared/REVIEW.md` 派审查者审 `START_SHA..HEAD` 全部改动。
    - **若你无法派发子 agent**（工具不可用或报错）：跳过本步与第 2 步，返回 `RESULT: GATE_PENDING_REVIEW`，由调度员代为审查后把发现发回给你继续修。
-2. 修复 High / Critical；Medium 能修则修，不修的写进 `DERIVED`；Low 标注跳过原因。修复独立 commit，前缀 `fix: review 修复 —`。
+2. 按 REVIEW.md「处理发现」先复现 High / Critical 再修；Medium 能修则修，不修的写进 `DERIVED`；Low 标注跳过原因。修复独立 commit，前缀 `fix: review 修复 —`。
 3. 按 `TEST_CMD` 的完整范围重跑测试（开发中只跑相关文件的，这里是完整范围的那一次），对照基线：**不得出现新的失败**。新失败修不好 → 返回 `RESULT: FAILED`，不要硬交。
 4. `git status --porcelain` 确认：除开工时的脏文件外，没有你遗留的未提交改动。
 
@@ -83,7 +83,7 @@ COMMITS: <sha1> <sha2> ...（按时间顺序；没有填 —）
 TEST_CMD: <可在项目根直接运行的完整命令，调度员会原样重跑>
 TEST_RESULT: 基线 <x passed, y failed> → 交付后 <x passed, y failed>；既有失败：<用例名或 —>
 TEST_CHANGES: <对既有测试的每一处修改及理由；只新增用例填「仅新增 N 个用例」>
-GATE: code-reviewer <发现概要>；已修 <…>；跳过 <… + 理由>；security-analyst <…或 未涉及>
+GATE: code-reviewer <发现概要>；已修 <…>；未复现 <… + 原因，没有填 —>；跳过 <… + 理由>；security-analyst <…或 未涉及>
 ACCEPTANCE: <验收标准>（来源：backlog | AI 拟定）
 ASSUMPTIONS: <自行做的选择，每条以 [实现] 或 [行为] 开头，条间用 ； 分隔（没标签按 [行为] 算）；无填 —>
 DECISION: <NEEDS_DECISION 时：问题 / 选项A（推荐）代价 / 选项B 代价；否则 —>

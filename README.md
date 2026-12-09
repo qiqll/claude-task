@@ -220,7 +220,7 @@ To pin a language, set the task plugin's `language` to `zh` or `en` in `/config`
 
 ## Review gate and specialist agents
 
-Before delivering, `/task:next` and the worker send the change to `code-reviewer`, plus `security-analyst` when it touches auth, user input, uploads or crypto. If those agents aren't installed, the skills use a `general-purpose` subagent for the same read-only review. If your project's `CLAUDE.md` defines a stricter gate or test scope, the project wins.
+Before delivering, `/task:next` and the worker send the change to `code-reviewer`, plus `security-analyst` when it touches auth, user input, uploads or crypto. Reviewers are asked only for problems the change introduces, with a reproduction for each High / Critical; the worker reruns those before fixing, and reports the ones it can't reproduce instead of fixing them (security findings excepted). If those agents aren't installed, the skills use a `general-purpose` subagent for the same read-only review. If your project's `CLAUDE.md` defines a stricter gate or test scope, the project wins.
 
 **Models.** In `/config`, the task plugin's `workerModel` sets the model the loop's workers run on and `reviewerModel` the one for the reviews a worker asks for (`inherit`, `opus`, `sonnet`, `haiku`, `fable`; default `inherit`: the agent's own definition decides, then the session). A setting other than `inherit` also overrides a `model:` in your reviewer agent's file; a model the call names itself still wins. A cheaper worker saves cost or quota on routine tasks; a reviewer on a different model than the worker catches mistakes the worker's model shares. The review the dispatcher runs for a worker that can't send subagents uses the session's model. If the chosen model can't start, the agent starts on the session's model and the pane shows a toast; if it starts but fails on its first request, that counts as a failed worker, so set it back to `inherit`. Reasoning effort is not set per agent.
 
@@ -249,6 +249,7 @@ bash tests/submissions_test.sh     # docs/promo/submissions.md fields vs. channe
 bash tests/release_version_test.sh  # plugin.json version vs. CHANGELOG and promo docs
 bash tests/pool_test.sh             # pool.sh open-task list used to pick tasks
 bash tests/evidence_test.sh         # accept_checks.sh --evidence keeps all assumptions
+bash tests/auto_accept_test.sh      # auto_accept.sh: auto-acceptance rules a / b / c
 claude --plugin-dir plugins/task     # load from source
 ```
 

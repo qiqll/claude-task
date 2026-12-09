@@ -220,7 +220,7 @@ CLAUDE_CODE_NO_FLICKER=1 claude      # 或在 ~/.zshrc 里 export
 
 ## 审查门禁与专业 agent
 
-`/task:next` 与 worker 交付前会派 `code-reviewer`（涉及认证 / 用户输入 / 上传 / 加密时加 `security-analyst`）审查改动。环境里没有这些 agent 时，技能改派 `general-purpose` 子 agent 做同样的只读审查。项目 `CLAUDE.md` 有更严的门禁或测试口径时以项目为准。
+`/task:next` 与 worker 交付前会派 `code-reviewer`（涉及认证 / 用户输入 / 上传 / 加密时加 `security-analyst`）审查改动。审查只报这次改动引入的问题，High / Critical 要附复现；worker 修之前先自己复现，复现不了的如实报「未复现」、不去修（安全类除外）。环境里没有这些 agent 时，技能改派 `general-purpose` 子 agent 做同样的只读审查。项目 `CLAUDE.md` 有更严的门禁或测试口径时以项目为准。
 
 **模型**：`/config` 里 task 插件的 `workerModel` 设循环 worker 用的模型，`reviewerModel` 设 worker 派的审查用的模型（`inherit`、`opus`、`sonnet`、`haiku`、`fable`；默认 `inherit`：先看 agent 定义文件自己的设置，没有再跟会话）。设成 `inherit` 以外的值，也会覆盖你审查 agent 文件里写的 `model:`；调用里自己写了模型的，以调用为准。常规任务用便宜些的 worker 能省费用 / 额度；审查用和 worker 不同的模型，能看出 worker 那个模型共有的盲区。worker 派不了子 agent、由调度员代派的审查用会话的模型。选的模型起不来时改用会话模型并弹提示；起来了但第一次请求就失败的，按 worker 失败处理，这时请改回 `inherit`。推理强度（effort）不按 agent 单独设。
 
@@ -249,6 +249,7 @@ bash tests/submissions_test.sh     # submissions.md 字段与各渠道表单一�
 bash tests/release_version_test.sh  # plugin.json 版本与 CHANGELOG、推广文案对齐
 bash tests/pool_test.sh             # pool.sh 挑任务用的未完成任务清单
 bash tests/evidence_test.sh         # accept_checks.sh --evidence 保留全部假设
+bash tests/auto_accept_test.sh      # auto_accept.sh 自动验收规则 a / b / c
 claude --plugin-dir plugins/task     # 从源码加载
 ```
 

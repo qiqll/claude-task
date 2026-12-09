@@ -5,7 +5,7 @@
 ## 1. 恢复现场（A2，必须在任何 commit 之前）
 
 - current 不存在 → 跳过。
-- `phase=accepted` → 验收结论已定只差落盘：按 C4 补完（backlog 已含结论就只删 current 和 `.claude/auto/report` + 写 run.log；结论是 `已完成` 时「已含」按 VERIFY §4 末尾判定）。
+- `phase=accepted` → 验收结论已定只差落盘：按 C4 补完（backlog 已含结论就只删 current、`.claude/auto/report`、`.claude/auto/checks` + 写 run.log；结论是 `已完成` 时「已含」按 VERIFY §4 末尾判定）。
 - `phase=halted` → 上次被叫停：向需求方复述断点与半成品文件清单，问是继续这个任务还是放回队列。**不回滚**。继续 = 保留 current 的 `start_sha` / `dirty` / `def_hash` / `halt_note`（验收区间要含叫停前的提交），换新 `nonce=$(openssl rand -hex 4)`，`started` 改为现在，删掉 `output` / `nudged` / `watch_ok` 行，`phase=running`，按 B7 派发（prompt 带断点说明）。**不要沿用旧 nonce**：钩子会当重复派发拦下。
 - `phase=accepting` → 上次验收没做完：先把 phase 改回 `running`（C0 才放行），再按下一条处理。若 `run.log` 里本次 DISPATCH 之后已有本任务的 `ROLLBACK` 行、HEAD 等于 `start_sha`，说明回滚已做完：直接按 FAILED 落盘，不要再回滚。
 - `phase=running` 且 current **没有 `output=` 行** → 看 `.claude/auto/dispatched`（插件钩子在派出成功后写）：`nonce=` 等于 current 的 → 已派出，把它的 `agent=` / `output=` 抄进 current，按下一条处理；不等于 → 没派出去（Agent 调用被拒 / 中断）：`started` 改为现在，用**同一 nonce** 按 B7 重派。不算失败、不计 noprog、不回滚。

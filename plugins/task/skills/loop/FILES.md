@@ -15,5 +15,6 @@
 | `.claude/auto/idle-sig` | `tick.sh --mark-idle` | 进入空闲时 backlog / dev-plan 的指纹；没变心跳就不唤醒你 |
 | `.claude/auto/def` | `accept_checks.sh --def` | 派发时冻结的任务定义（优先级 / 标题 / 验收 / 验收方式 / 外部验证），被改时照它恢复 |
 | `.claude/auto/green` | `verify_tests.sh` | 绿基线缓存：哪些测试命令在哪份代码上刚验证全绿（只认本次循环内、12 小时内的），派发时用 `verify_tests.sh --green` 查 |
+| `.claude/auto/checks` | 调度员（`accept_checks.sh` 输出 tee） | 本次验收的机器检查结论，给 `auto_accept.sh` 读；删 current 时一起删 |
 | `.claude/auto/report` | 调度员 | 本次验收的 worker 报告块原文，C1 第 3 步给 `verify_split.sh` 读；删 current 时一起删 |
 | `.claude/auto/evidence/T-0NN.*` | `verify_tests.sh` / `accept_checks.sh --evidence` | 验收证据（开工提交、定义指纹、测试结论与输出尾部），归档时抄进 `dev-progress.md` 后删除 |
