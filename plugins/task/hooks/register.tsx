@@ -1026,6 +1026,41 @@ async function dispatcherDenial($: EngineInterface, path: string): Promise<strin
   return L.dispatcherDeny(rel)
 }
 
+// ---------------------------------------------------------------- dispatch guard
+
+/** Report nonces this process let a worker go out with; claimed before any await, so two calls in one message cannot both pass. */
+const dispatchedNonces = new Set<string>()
+
+/**
+ * Why the main loop may not send this worker now, or null when it may. One
+ * nonce sends one worker: a retried or repeated Agent call for the same
+ * dispatch once put seven workers on one tree. The dispatch must be written to
+ * `current` first (task and nonce match), and `.claude/auto/dispatched` keeps
+ * the last nonce sent across sessions. Resuming a worker goes by SendMessage,
+ * not a second Agent call.
+ */
+async function dispatchDenial($: EngineInterface, e: { agentId?: string }): Promise<string | null> {
+  if (e.agentId) return null
+  const input = e as unknown as { name?: unknown; prompt?: unknown }
+  const task = typeof input.name === 'string' ? /^worker-(T-\d+)$/.exec(input.name)?.[1] : undefined
+  if (!task) return null
+  const nonce = typeof input.prompt === 'string' ? (/报告口令[：:]\s*([0-9a-fA-F]+)/.exec(input.prompt)?.[1] ?? '') : ''
+  if (nonce && dispatchedNonces.has(nonce)) return (await currentStrings($)).dispatchDup(task, nonce)
+  if (nonce) dispatchedNonces.add(nonce)
+  const root = await findRoot($, await $.clock.now())
+  if (!root) return null
+  const base = `${root}/.claude/auto`
+  const [current, sent] = await Promise.all([readText($, `${base}/current`), readText($, `${base}/dispatched`)])
+  const cur = parseCurrent(current)
+  if (!nonce || cur?.task !== task || cur.nonce !== nonce) {
+    dispatchedNonces.delete(nonce)
+    return (await currentStrings($)).dispatchUnregistered(task)
+  }
+  if (sent?.trim() === nonce) return (await currentStrings($)).dispatchDup(task, nonce)
+  await $.fs.write(`${base}/dispatched`, `${nonce}\n`)
+  return null
+}
+
 // ---------------------------------------------------------------- dispatcher auto clear
 
 /** The module's options, for the timer's checks. */
@@ -1170,6 +1205,12 @@ export const register: Register = (on, options) => {
       await claimDispatcher($, `/task:loop ${typeof input.args === 'string' ? input.args : ''}`).catch(() => undefined)
     }
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // One nonce sends one worker. A failed guard lets the call through: it must not stop the loop dispatching.
+  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
+    const deny = await dispatchDenial($, e).catch(() => null)
+    return deny ? { deny } : next(e)
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {

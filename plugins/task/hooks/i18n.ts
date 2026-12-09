@@ -113,6 +113,11 @@ const zh = {
     `自动循环运行中：调度员（本会话）不直接改项目文件，${rel} 不在可写范围（只允许 .claude/backlog.md、dev-plan.md、dev-progress.md、.claude/inbox/、.claude/auto/、.claude/worktrees/、.gitignore）。` +
     '要改代码就写 .claude/inbox/ 投递成任务、交给 worker；需要看代码派只读子代理。不要改用 Bash 或 MCP 文件工具绕过。' +
     '需求方坚持立刻手改时，先请需求方说「立刻停」让循环停机，或到另一个 worktree 里改。',
+  dispatchDup: (task: string, nonce: string) =>
+    `${task} 已用口令 ${nonce} 派发过 worker，同一口令只派一次，这次调用已拦下。不要重试 Agent 调用：结束本回合等完成通知；` +
+    `中断续做用 SendMessage 发给 worker-${task}。确认它根本没派出去（ListAgents 里没有 worker-${task}）时，按 B6 重新生成 nonce 写进 current 后再派。`,
+  dispatchUnregistered: (task: string) =>
+    `派发 worker-${task} 前须先写 .claude/auto/current（task=${task}、nonce 与 prompt 里的「报告口令」一致，phase=running），这次调用已拦下。按 B7 先写 current 再派发。`,
   noAgents: '本会话还没有派发子代理。/task:loop 派出执行者后会出现在这里。',
   events: '最近流水',
   noEvents: '还没有运行记录。',
@@ -205,6 +210,11 @@ const en: Strings = {
     `The task loop is running: the dispatcher (this session) does not edit project files, and ${rel} is outside what it may write (.claude/backlog.md, dev-plan.md, dev-progress.md, .claude/inbox/, .claude/auto/, .claude/worktrees/, .gitignore). ` +
     'To change code, drop a task in .claude/inbox/ for a worker; to read code, send a read-only subagent. Do not work around this with Bash or MCP file tools. ' +
     'If the user insists on a hand edit now, ask them to say "stop now" to halt the loop first, or edit in another worktree.',
+  dispatchDup: (task, nonce) =>
+    `A worker for ${task} already went out with nonce ${nonce}; one nonce sends one worker, so this call was blocked. Do not retry the Agent call: end the turn and wait for the completion notice; ` +
+    `to resume an interrupted worker, SendMessage worker-${task}. If it never went out (no worker-${task} in ListAgents), make a new nonce as in B6, write it to current, then dispatch.`,
+  dispatchUnregistered: task =>
+    `Write .claude/auto/current before sending worker-${task} (task=${task}, a nonce matching the prompt's 报告口令, phase=running); this call was blocked. Per B7, write current first, then dispatch.`,
   noAgents: 'No subagents yet this session. Workers sent by /task:loop show up here.',
   events: 'Recent log',
   noEvents: 'No runs logged yet.',

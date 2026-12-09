@@ -1018,3 +1018,57 @@ test('the loop started through the Skill tool names its session the dispatcher; 
   await skill('task:loop')
   expect(files['/proj/.claude/auto/dispatcher']).toBe('me\n')
 })
+
+test('one nonce sends one worker: current comes first, a repeat or a same-message twin is blocked, other agents pass', async ($, on) => {
+  let files: Record<string, string> = { ...FILES }
+  const sent: string[] = []
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('session.id', () => ({ value: 'me' }))
+  on('clock.now', () => ({ value: new Date(2026, 10, 15, 12, 0, 0).getTime() }))
+  on('fs.exists', (_$, e) => ({ value: e.path in files }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', (_$, e) => (files[e.path] === undefined ? { deny: 'ENOENT' } : { value: files[e.path]! }))
+  on('fs.write', (_$, e) => {
+    files = { ...files, [e.path]: e.text }
+    return { value: undefined }
+  })
+  on('process.run', () => ({ deny: 'not macOS' }))
+  on('env.get', (_$, e) => ({ value: e.name === 'LANG' ? 'zh_CN.UTF-8' : undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('tool.call', (_$, e) => {
+    sent.push(String((e as unknown as { name?: string }).name))
+    return { result: {} as never }
+  })
+  const dispatch = (task: string, nonce: string, agentId?: string) =>
+    $.tool.call({ tool: 'Agent', name: `worker-${task}`, description: `交付 ${task}`, prompt: `交付任务 ${task}。\n报告口令：${nonce}\n`, ...(agentId ? { agentId } : {}) } as never)
+  const withNonce = (nonce: string) => CURRENT.replace('nonce=dd', `nonce=${nonce}`)
+
+  // Not written to current yet, or a nonce current does not hold: blocked, nothing claimed.
+  files = { ...FILES, '/proj/.claude/auto/current': '' }
+  expect(await dispatch('T-071', 'a1')).toMatchObject({ deny: expect.stringContaining('.claude/auto/current') })
+  files = { ...FILES, '/proj/.claude/auto/current': withNonce('a1') }
+  expect(await dispatch('T-071', 'b2')).toHaveProperty('deny')
+  expect(await dispatch('T-072', 'a1')).toHaveProperty('deny')
+  expect(sent).toEqual([])
+
+  // Registered: goes out once and the nonce is recorded; the repeat is blocked.
+  expect(await dispatch('T-071', 'a1')).not.toHaveProperty('deny')
+  expect(files['/proj/.claude/auto/dispatched']).toBe('a1\n')
+  expect(await dispatch('T-071', 'a1')).toMatchObject({ deny: expect.stringContaining('SendMessage') })
+  expect(sent).toEqual(['worker-T-071'])
+
+  // Two calls in one message: exactly one goes out.
+  files = { ...files, '/proj/.claude/auto/current': withNonce('c3') }
+  const twins = await Promise.all([dispatch('T-071', 'c3'), dispatch('T-071', 'c3')])
+  expect(twins.filter(r => 'deny' in r).length).toBe(1)
+  expect(sent).toEqual(['worker-T-071', 'worker-T-071'])
+
+  // Another session already sent this nonce (the record survives a restart).
+  files = { ...files, '/proj/.claude/auto/current': withNonce('d4'), '/proj/.claude/auto/dispatched': 'd4\n' }
+  expect(await dispatch('T-071', 'd4')).toHaveProperty('deny')
+
+  // A worker's own subagents and agents not named worker-T-0NN are not the loop's dispatch.
+  await dispatch('T-071', 'd4', 'worker-agent')
+  await $.tool.call({ tool: 'Agent', name: 'reviewer', description: '审查', prompt: '报告口令：d4' } as never)
+  expect(sent).toEqual(['worker-T-071', 'worker-T-071', 'worker-T-071', 'reviewer'])
+})

@@ -33,6 +33,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `.claude/auto/STOP` | 需求方 / 调度员 | 存在 = 当前任务做完后停机 |
 | `.claude/auto/notified` | `notify.sh` | 已发通知的去重键（不用手动维护） |
 | `.claude/auto/dispatcher` | 插件钩子 | 调度员会话 id（不用手动维护） |
+| `.claude/auto/dispatched` | 插件钩子 | 最近一次放行派发的 nonce，同一口令不再放行（不用手动维护） |
 | `.claude/auto/verify-checked` | 调度员 | 当天已做过待验证到期检查的日期（`date +%F`） |
 | `.claude/auto/dirty-warned` | 调度员 | 上次提醒过的工作区脏文件清单（B5），同一批不重复提醒 |
 | `.claude/auto/idle-sig` | `tick.sh --mark-idle` | 进入空闲时 backlog / dev-plan 的指纹；没变心跳就不唤醒你 |
@@ -93,7 +94,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
      - 没有 → 本任务备注追加「暂停前状态：<原状态>」，状态改 `待决策`；待决策表加一行：任务 `T-0NN`，问题「派发前工作区有未提交文件：<前 5 个路径，各用反引号包住，路径里的 \| 换成 ／>…（共 N 个），backlog 设了 requireCleanTree，暂停派发」，选项「A 提交、撤销或写进 .gitignore 后回复 qtask -d T-0NN 已清理（推荐）/ B 删掉 backlog 的 requireCleanTree 行并提交后回复，以后只提醒不挂起」；commit `docs(task): T-0NN 工作区不干净，暂停派发`；按「通知需求方」发通知（去重键 `dirty-tree:T-0NN:<这个提交的 git rev-parse --short HEAD>`，每次挂起都是新提交，所以重新挂起也会再通知；消息如「T-0NN 待决策：工作区有未提交文件，暂停派发，清理后回复 qtask -d T-0NN 已清理」）；转 D。其他任务面对的是同一个工作区，不再逐个挂。
      - **只清理工作区不会唤醒循环**（心跳只看任务池和 inbox 的变化），必须回复 `qtask -d` 或在会话里说话；答复按 B3 处理（恢复暂停前状态），再挑到时重新检查，仍不干净就重新挂这一条。
 6. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`def_hash=$(bash $SK/accept_checks.sh --def T-0NN)`（冻结验收标准等定义，防止派发后被改窄；退出码非 0 = backlog 里找不到这行，不派发：状态改回 `待开始`，挂待决策「T-0NN 的任务行解析不出，请检查表格格式」，转 B4 挑下一个）、`nonce=$(openssl rand -hex 4)`、`green=$(bash $SK/verify_tests.sh --green)`（此刻代码上已验证全绿的测试命令，多半是上个任务验收时跑的；没有就是空）；`rm -f .claude/auto/evidence/T-0NN.*`（上一轮的证据作废）。
-7. **派发 worker**：Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。prompt 只给：
+7. **派发 worker**：**先**写 current（`phase=running`，task / nonce 等字段齐全，`output` 等派出后补），再调 Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。**一个 nonce 只调一次 Agent**：插件钩子会拦下 current 里没登记的、和已派过同一口令的调用；被拦或拿不准是否派出时不重试，先 ListAgents 看有没有 `worker-T-0NN`——有就结束回合等通知，确实没派出才重新生成 nonce 写进 current 再派（中断续做一律 SendMessage）。prompt 只给：
    ```
    读取并严格遵循 ${CLAUDE_PLUGIN_ROOT}/skills/auto/SKILL.md，交付任务 T-0NN。
    项目根：<绝对路径>
@@ -103,7 +104,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    <green 非空时：已验证的基线（在与 START_SHA 代码相同的提交上跑过，全绿）：<每条命令一行>>
    <若是打回 / 失败重试：上次原因与需求方意见原文；若有 halted 断点：断点说明>
    ```
-   写 current（`phase=running`）；`run.log` 追加 `<时间> | T-0NN | DISPATCH | nonce=<nonce>`（面板据此算中位周期，时间格式同其他行 `YYYY-MM-DD HH:MM:SS`）。给需求方一句话：「T-0NN 已派给后台 worker，你可以随时说话」。**然后结束本回合**，等完成通知。
+   派出后把 output 文件路径补进 current；`run.log` 追加 `<时间> | T-0NN | DISPATCH | nonce=<nonce>`（面板据此算中位周期，时间格式同其他行 `YYYY-MM-DD HH:MM:SS`）。给需求方一句话：「T-0NN 已派给后台 worker，你可以随时说话」。**然后结束本回合**，等完成通知。
 
 ## C. 验收（worker 完成通知 / 心跳发现报告）
 
