@@ -114,9 +114,8 @@ const zh = {
     '要改代码就写 .claude/inbox/ 投递成任务、交给 worker；需要看代码派只读子代理。不要改用 Bash 或 MCP 文件工具绕过。' +
     '需求方坚持立刻手改时，先请需求方说「立刻停」让循环停机，或到另一个 worktree 里改。',
   dispatchDup: (task: string, nonce: string) =>
-    `${task} 的口令 ${nonce} 已放行过一次，同一口令只派一次，这次调用已拦下。不要原样重试：` +
-    '那次 Agent 调用拿到了 agentId / 输出文件 → worker 已派出，结束回合等通知（续做用 SendMessage）；' +
-    '那次调用报错、被拒或被中断（没有 agentId）→ 没派出去，按 B6 换新 nonce 写进 current（started 改为现在）再派；拿不准就结束回合，心跳会以 ACT dispatch 叫你核对。',
+    `${task} 的口令 ${nonce} 已经派出过 worker（或正在派出），同一口令只派一次，这次调用已拦下。` +
+    '等它的完成通知，续做用 SendMessage；要整个重做（叫停后继续、打回、失败重试）按 B6 换新 nonce 写进 current 再派。',
   dispatchBusy: (worker: string) =>
     `已有 worker 在运行（${worker}），同一时间只派一个，这次调用已拦下。结束本回合，等它的完成通知；要给它补充信息用 SendMessage。`,
   dispatchUnregistered: (task: string, nonce: string, current: string) =>
@@ -215,9 +214,8 @@ const en: Strings = {
     'To change code, drop a task in .claude/inbox/ for a worker; to read code, send a read-only subagent. Do not work around this with Bash or MCP file tools. ' +
     'If the user insists on a hand edit now, ask them to say "stop now" to halt the loop first, or edit in another worktree.',
   dispatchDup: (task, nonce) =>
-    `Nonce ${nonce} for ${task} was already let through once; one nonce sends one worker, so this call was blocked. Do not retry it as is: ` +
-    'if that Agent call returned an agentId / output file, the worker is out: end the turn and wait (resume only by SendMessage); ' +
-    'if it errored, was declined or interrupted (no agentId), it never went out: make a new nonce as in B6, write it to current (started = now), then dispatch. Unsure: end the turn; the heartbeat calls you with ACT dispatch to check.',
+    `A worker for ${task} already went out (or is going out) with nonce ${nonce}; one nonce sends one worker, so this call was blocked. ` +
+    'Wait for its completion notice and resume it only by SendMessage; to redo the task (after a halt, a rejection or a failure), make a new nonce as in B6, write it to current, then dispatch.',
   dispatchBusy: worker =>
     `A worker is already running (${worker}); one at a time, so this call was blocked. End the turn and wait for its completion notice; use SendMessage to tell it more.`,
   dispatchUnregistered: (task, nonce, current) =>

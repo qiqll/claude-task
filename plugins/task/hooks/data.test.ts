@@ -5,6 +5,7 @@ import {
   autoClearDue,
   autoClearLimit,
   buildSnapshot,
+  clauseAcceptance,
   clearDigest,
   cellWidth,
   dispatcherForbidden,
@@ -539,4 +540,10 @@ describe('dispatcher auto clear', () => {
     expect(idle).toContain('当前任务：无')
     expect(idle).not.toContain('run.log 最近')
   })
+})
+
+test('only a clause that starts with 验收 states the acceptance; 机器验收 in a delivery note does not', () => {
+  expect(clauseAcceptance('验收：跑 `bun test` 全过')).toBe('跑 `bun test` 全过')
+  expect(clauseAcceptance('机器验收：PASS')).toBe('')
+  expect(clauseAcceptance('自动交付（2026-12-09）：commits abc1234')).toBe('')
 })

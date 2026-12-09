@@ -1019,9 +1019,11 @@ test('the loop started through the Skill tool names its session the dispatcher; 
   expect(files['/proj/.claude/auto/dispatcher']).toBe('me\n')
 })
 
-test('one nonce sends one worker: current comes first, a repeat or a same-message twin is blocked, other agents pass', async ($, on) => {
+test('one nonce sends one worker: current comes first, a launch is recorded, a repeat or a same-message twin is blocked', async ($, on) => {
   let files: Record<string, string> = { ...FILES }
   const sent: string[] = []
+  let launch = true
+  let n = 0
   on('session.cwd', () => ({ value: '/proj' }))
   on('session.id', () => ({ value: 'me' }))
   on('clock.now', () => ({ value: new Date(2026, 10, 15, 12, 0, 0).getTime() }))
@@ -1033,17 +1035,22 @@ test('one nonce sends one worker: current comes first, a repeat or a same-messag
     return { value: undefined }
   })
   on('process.run', () => ({ deny: 'not macOS' }))
-  on('env.get', (_$, e) => ({ value: e.name === 'LANG' ? 'zh_CN.UTF-8' : undefined }))
+  on('env.get', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
-  on('tool.call', (_$, e) => {
+  on('agent.list', () => ({ value: [] }))
+  on('tool.call', async (_$, e) => {
     sent.push(String((e as unknown as { name?: string }).name))
-    return { result: {} as never }
+    await new Promise(r => setTimeout(r, 5))
+    if (!launch) return { deny: 'declined' }
+    n++
+    return { result: { status: 'async_launched', agentId: `ag-${n}`, outputFile: `/tmp/out-${n}` } as never }
   })
   const dispatch = (task: string, nonce: string, agentId?: string) =>
     $.tool.call({ tool: 'Agent', name: `worker-${task}`, description: `交付 ${task}`, prompt: `交付任务 ${task}。\n报告口令：${nonce}\n`, ...(agentId ? { agentId } : {}) } as never)
   const withNonce = (nonce: string) => CURRENT.replace('nonce=dd', `nonce=${nonce}`)
+  const cur = () => files['/proj/.claude/auto/current']!
 
-  // Not written to current yet, or a nonce current does not hold: blocked, nothing claimed.
+  // Not written to current yet, or a nonce / task current does not hold: blocked, nothing claimed.
   files = { ...FILES, '/proj/.claude/auto/current': '' }
   expect(await dispatch('T-071', 'a1')).toMatchObject({ deny: expect.stringContaining('.claude/auto/current') })
   files = { ...FILES, '/proj/.claude/auto/current': withNonce('a1') }
@@ -1051,36 +1058,44 @@ test('one nonce sends one worker: current comes first, a repeat or a same-messag
   expect(await dispatch('T-072', 'a1')).toHaveProperty('deny')
   expect(sent).toEqual([])
 
-  // Registered: goes out once and the nonce is recorded; the repeat is blocked.
+  // A call that never launched records nothing: the same nonce may go again.
+  launch = false
+  expect(await dispatch('T-071', 'a1')).toHaveProperty('deny', 'declined')
+  expect(files['/proj/.claude/auto/dispatched']).toBeUndefined()
+  launch = true
+
+  // Launched: the record and current get the agent and its output; the repeat is blocked.
   expect(await dispatch('T-071', 'a1')).not.toHaveProperty('deny')
-  expect(files['/proj/.claude/auto/dispatched']).toBe('a1\n')
+  expect(files['/proj/.claude/auto/dispatched']).toBe('nonce=a1\nagent=ag-1\noutput=/tmp/out-1\n')
+  expect(cur()).toContain('agent=ag-1\noutput=/tmp/out-1\n')
+  expect(cur()).toContain('nonce=a1')
   expect(await dispatch('T-071', 'a1')).toMatchObject({ deny: expect.stringContaining('SendMessage') })
-  expect(sent).toEqual(['worker-T-071'])
+  expect(sent).toEqual(['worker-T-071', 'worker-T-071'])
 
   // Two calls in one message: exactly one goes out.
   files = { ...files, '/proj/.claude/auto/current': withNonce('c3') }
   const twins = await Promise.all([dispatch('T-071', 'c3'), dispatch('T-071', 'c3')])
   expect(twins.filter(r => 'deny' in r).length).toBe(1)
-  expect(sent).toEqual(['worker-T-071', 'worker-T-071'])
-
-  // Another session already sent this nonce (the record survives a restart).
-  files = { ...files, '/proj/.claude/auto/current': withNonce('d4'), '/proj/.claude/auto/dispatched': 'd4\n' }
-  expect(await dispatch('T-071', 'd4')).toHaveProperty('deny')
+  expect(sent.length).toBe(3)
 
   // A worker's own subagents, and agents neither named worker-T-0NN nor carrying a 报告口令, are not the loop's dispatch.
-  await dispatch('T-071', 'd4', 'worker-agent')
+  await dispatch('T-071', 'c3', 'worker-agent')
   await $.tool.call({ tool: 'Agent', name: 'reviewer', description: '审查', prompt: '只读审查 T-071 的 diff' } as never)
-  expect(sent).toEqual(['worker-T-071', 'worker-T-071', 'worker-T-071', 'reviewer'])
+  expect(sent.slice(3)).toEqual(['worker-T-071', 'reviewer'])
 
   // A prompt carrying a 报告口令 is a dispatch whatever its name; quotes and backticks around the nonce do not count.
   files = { ...files, '/proj/.claude/auto/current': CURRENT.replace('nonce=dd', 'nonce="E5"') }
   const odd = await $.tool.call({ tool: 'Agent', name: 'w', description: 'x', prompt: '交付任务 T-071。\n报告口令：`e5`\n' } as never)
   expect(odd).not.toHaveProperty('deny')
-  expect(files['/proj/.claude/auto/dispatched']).toBe('e5\n')
+  expect(files['/proj/.claude/auto/dispatched']).toContain('nonce=e5\n')
 })
 
-test('one worker at a time: a running worker blocks any new dispatch until it ends', async ($, on) => {
-  let files: Record<string, string> = { ...FILES, '/proj/.claude/auto/current': CURRENT.replace('nonce=dd', 'nonce=f6') }
+test('one worker at a time: the recorded worker blocks any new dispatch while it runs, waits or idles', async ($, on) => {
+  let files: Record<string, string> = {
+    ...FILES,
+    '/proj/.claude/auto/current': CURRENT.replace('nonce=dd', 'nonce=f6'),
+    '/proj/.claude/auto/dispatched': 'nonce=e5\nagent=old\noutput=/tmp/o\n',
+  }
   let status = 'running'
   on('session.cwd', () => ({ value: '/proj' }))
   on('session.id', () => ({ value: 'me' }))
@@ -1095,14 +1110,21 @@ test('one worker at a time: a running worker blocks any new dispatch until it en
   on('process.run', () => ({ deny: 'not macOS' }))
   on('env.get', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
-  on('agent.list', () => ({ value: [{ id: 'a1', description: '交付 T-070', type: 'general-purpose', status }] as never }))
-  on('tool.call', () => ({ result: {} as never }))
+  on('agent.list', () => ({
+    value: [
+      { id: 'old', description: '交付 T-070', type: 'general-purpose', status },
+      { id: 'other', description: '看 T-070 的代码', type: 'general-purpose', status: 'running' },
+    ] as never,
+  }))
+  on('tool.call', () => ({ result: { status: 'async_launched', agentId: 'new', outputFile: '/tmp/n' } as never }))
   const dispatch = () => $.tool.call({ tool: 'Agent', name: 'worker-T-071', description: '交付 T-071', prompt: '交付任务 T-071。\n报告口令：f6\n' } as never)
 
-  expect(await dispatch()).toMatchObject({ deny: expect.stringContaining('T-070') })
-  expect(files['/proj/.claude/auto/dispatched']).toBeUndefined()
-  // Once it ends, the same registered nonce goes out (the blocked call claimed nothing).
+  for (const s of ['running', 'waiting', 'idle']) {
+    status = s
+    expect(await dispatch()).toMatchObject({ deny: expect.stringContaining('T-070') })
+  }
+  // Once it ends, the same registered nonce goes out (the blocked calls claimed nothing); an unrelated running agent does not hold the tree.
   status = 'completed'
   expect(await dispatch()).not.toHaveProperty('deny')
-  expect(files['/proj/.claude/auto/dispatched']).toBe('f6\n')
+  expect(files['/proj/.claude/auto/dispatched']).toBe('nonce=f6\nagent=new\noutput=/tmp/n\n')
 })

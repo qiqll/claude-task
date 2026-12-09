@@ -72,11 +72,12 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 4. **挑任务**：跑 `bash $SK/pool.sh` 拿未完成任务清单（不带备注，**不要整篇 Read backlog**），按 `${CLAUDE_PLUGIN_ROOT}/shared/PICK.md` 挑，额外：
    - 跳过 `待决策` / `阻塞` / `待验证` / `已完成`，以及「自动失败×2」的、**仍在 P3 表里**且备注含「AI 衍生 P3，只录不做」的。需求方已把它挪到 P0–P2 表（提级）却忘了删这句时，照常派发，开工登记时顺手把这句删掉。
    - `dev-plan.md` 当前批次里标「需需求方定 / 先不排」的任务 → 不派发，挪进「待决策」表（问题从 dev-plan 理由里抄），按「通知需求方」发通知（去重键 `T-0NN:待决策:plan`），然后继续挑。
+   - 清单里有 `UNPARSED T-0NN` 行（任务行列数不对、ID 加了格式等，解析不出）→ 挂待决策「T-0NN 的任务行解析不出，请检查表格格式」，按「通知需求方」发通知（去重键 `T-0NN:unparsed`），照常挑别的。
    - 无可做任务 → 转 D。
 5. **工作区脏文件检查**（开工登记之前）：`wt=$(bash $SK/accept_checks.sh --dirty | tr , '\n' | grep -vxE '\.claude/(backlog|dev-plan|dev-progress)\.md' | paste -sd, -)`（任务池三个文件不算：B3 / B4 刚改的还没提交，开工提交会带走它们）。开关：`grep -qiE '^\*\*requireCleanTree(\*\*)?[[:space:]]*(：|:)[[:space:]]*(\*\*)?[[:space:]]*(on|是|true|yes)([^a-z]|$)' .claude/backlog.md` 成立 = 设了 `requireCleanTree`。
-   - `wt` 为空且待决策表没有问题以「派发前工作区有未提交文件」开头的行 → 跳过本步。否则 Read `$SK/DIRTY.md` 照做（释放旧挂起、提醒、或按 `requireCleanTree` 挂起暂停派发）。
+   - `wt` 为空且待决策表没有问题以「派发前工作区有未提交文件」开头的行 → `rm -f .claude/auto/dirty-warned`，跳过本步。否则 Read `$SK/DIRTY.md` 照做（释放旧挂起、提醒、或按 `requireCleanTree` 挂起暂停派发）。
 6. **开工登记**：任务状态改 `进行中`；`dev-plan.md`「进行中任务」填 ID / 开工时间 / 阶段「自动 worker 实施中」；commit `docs(task): T-0NN 自动开工`。**此后**取 `start_sha=$(git rev-parse HEAD)`、`dirty=$(bash $SK/accept_checks.sh --dirty)`（不要自己拼 `git status --porcelain`：中文路径会被转义，和验收脚本比不上）、`def_hash=$(bash $SK/accept_checks.sh --def T-0NN)`（冻结验收标准等定义，防止派发后被改窄；退出码非 0 = backlog 里找不到这行，不派发：状态改回 `待开始`，挂待决策「T-0NN 的任务行解析不出，请检查表格格式」，转 B4 挑下一个）、`nonce=$(openssl rand -hex 4)`、`green=$(bash $SK/verify_tests.sh --green)`（此刻代码上已验证全绿的测试命令，多半是上个任务验收时跑的；没有就是空）；`rm -f .claude/auto/evidence/T-0NN.*`（上一轮的证据作废）。
-7. **派发 worker**：**先**写 current（`phase=running`，task / nonce 等字段齐全，`output` 等派出后补），再调 Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。**一个 nonce 只调一次 Agent**：插件钩子会拦下 current 里没登记的、已放行过同一口令的、以及已有 worker 在运行时的调用，被拦就照拦截提示做，不原样重试（中断续做一律 SendMessage）。Agent 调用报错 / 被拒 / 被中断（没拿到 agentId）= 没派出去：按 B6 换新 nonce、`started` 改为现在，写进 current 再派。prompt 只给：
+7. **派发 worker**：**先**写 current（`phase=running`，task / nonce 等字段齐全，`output` 等派出后补），再调 Agent 工具，`subagent_type: general-purpose`，`name: worker-T-0NN`，后台运行。**一个 nonce 只派一个 worker**：插件钩子会拦下 current 里没登记的、已派出过同一口令的、以及上一个 worker 还没结束时的调用，被拦就照拦截提示做，不原样重试（中断续做一律 SendMessage）。派出成功后钩子把 `agent=` / `output=` 补进 current、并记进 `.claude/auto/dispatched`；Agent 调用报错 / 被拒 / 被中断（没拿到 agentId）钩子不记录，用同一 nonce 再派即可。prompt 只给：
    ```
    读取并严格遵循 ${CLAUDE_PLUGIN_ROOT}/skills/auto/SKILL.md，交付任务 T-0NN。
    项目根：<绝对路径>
@@ -86,7 +87,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    <green 非空时：已验证的基线（在与 START_SHA 代码相同的提交上跑过，全绿）：<每条命令一行>>
    <若是打回 / 失败重试：上次原因与需求方意见原文；若有 halted 断点：断点说明>
    ```
-   派出后**立刻**把 output 文件路径补进 current（`output=` 行；心跳靠它判断派发已完成，缺这行 10 分钟会以 `ACT dispatch` 叫你）；`run.log` 追加 `<时间> | T-0NN | DISPATCH | nonce=<nonce>`（面板据此算中位周期，时间格式同其他行 `YYYY-MM-DD HH:MM:SS`）。给需求方一句话：「T-0NN 已派给后台 worker，你可以随时说话」。**然后结束本回合**，等完成通知。
+   派出后核对 current 有 `output=` 行（钩子补的；没有就从 Agent 结果里补上，心跳靠它判断派发已完成，缺这行 10 分钟会以 `ACT dispatch` 叫你）；`run.log` 追加 `<时间> | T-0NN | DISPATCH | nonce=<nonce>`（面板据此算中位周期，时间格式同其他行 `YYYY-MM-DD HH:MM:SS`）。给需求方一句话：「T-0NN 已派给后台 worker，你可以随时说话」。**然后结束本回合**，等完成通知。
 
 ## C. 验收（worker 完成通知 / 心跳发现报告）
 
@@ -113,13 +114,13 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 2. **测试真过**：`bash $SK/verify_tests.sh <start> '<TEST_CMD>' 900 .claude/auto/evidence/T-0NN.test`（第 4 个参数存验收证据；第 1 步输出 `REDGREEN yes` 时写成 `verify_tests.sh --red-green <start> …`，开工版本上要多跑两三遍，一律 `run_in_background`），只看最后 16 行（倒数第二行是脚本自己的 `TIME:` 耗时行，不是测试输出）；Bash 工具 timeout 设 600000（上限）。测试套件本身要跑好几分钟的（新失败时还会重跑交付与基线，脚本在 `TASK_VERIFY_BUDGET` 秒内收手），用 `run_in_background` 跑、等完成通知再读输出尾部；被工具超时杀掉的同样改后台重跑一次，不要当成测试失败。**另外**：diff 触及自带测试的辅助目录（如 `scripts/verify/`）而 `TEST_CMD` 没覆盖它时，调度员追加跑一次该目录的测试（如 `python3 -m pytest -q scripts/verify/test_api_verify_offline.py`），同样按基线比对。`PASS` / `PASS_PREEXISTING` 通过（后者把用例写进备注）；`REJECT_CMD` → current 的 `reject_n` 加 1：加完是 1 → 走 OUTCOMES §1 的 `GATE_PENDING_REVIEW` 同款流程（写 `phase=review_pending` 与 `report_seen`），SendMessage 让 worker 按 /task:auto 测试命令规则重给 `TEST_CMD`；加完 ≥ 2 → FAILED；`FAIL_*` → FAILED。
 
-   - 其他结论（`FLAKY` / `UNVERIFIABLE …` / 带 `--red-green` 的 `FAIL_NOT_RED` / `RED_GREEN_AMBIGUOUS` 以及先红后绿通过时的 `REDGREEN:` 行）→ Read `$SK/TESTS.md` 照做。
+   - 输出里有 `FLAKY` / `UNVERIFIABLE` / `FAIL_NOT_RED` / `RED_GREEN_AMBIGUOUS` / `REDGREEN:` / `FLAKY:` 任一 → Read `$SK/TESTS.md` 照做（它们的处理优先于上面的 `FAIL_*` → FAILED）。
 
 3. **拆验证项**：先删旧的 `.claude/auto/report`，把报告块原样（含首尾两行，不改写、不合并行）写进去，跑 `bash $SK/verify_split.sh .claude/auto/report T-0NN <nonce>`（核对块内 `TASK:` / `NONCE:`，防读到上一个任务的残留）：`RULE_C` 供 VERIFY §2(c)，`ASSUME` 供 §2 公共条件（`ASSUME BEHAVIOR` 挡全部自动验收），`HOWTO` 是进待验证时的「怎么验」（已去掉你重跑过的 `TEST_CMD`）。退出码 2（报告块写坏了或对不上）→ 当作 `RULE_C no`、`ASSUME BEHAVIOR`，怎么验取报告 `VERIFY_HUMAN`（旧格式取 `VERIFY`）。
 
 **未修的 High / Critical**：报告 `DERIVED` 里有任何一条 `级别` 是 High / Critical（安全的和一般的都算），就不判自动验收，结论直接 `待验证`，备注加 `默认通过：否；⚠ 遗留未修 High/Critical：<条目一句话>`。这类问题必须由人看过，不能靠超时关掉。
 
-全过 → 先按 VERIFY §2 判自动验收：命中 → 结论 `已完成`（关闭方式 `自动验收（规则 a|b|c）`）；否则结论 `待验证`。两种都在备注追加「自动交付（日期）：commits <短 sha …>；机器验收：<测试结论词，如 PASS>；假设：<只抄 `[行为]` 项，没有写 —>」（`[实现]` 项和测试细节不进 backlog：在 `run.log` / 证据文件里，归档时随证据进 `dev-progress.md`）；进待验证的再按 VERIFY §1 写 `待验证起` 与 `怎么验`（取第 3 步的 `HOWTO`；`HOWTO —` 时按 §1 写未免验原因，不再让需求方重跑你跑过的命令）。
+全过 → 先按 VERIFY §2 判自动验收：命中 → 结论 `已完成`（关闭方式 `自动验收（规则 a|b|c）`）；否则结论 `待验证`。两种都在备注追加「自动交付（日期）：commits <短 sha …>；机器验收：<测试结论词，如 PASS>；假设：<只抄 `[行为]` 项，没有写 —>」（`[实现]` 项和测试细节不进 backlog：C4 第 1 步的证据文件会带上全部假设，归档时随证据进 `dev-progress.md`）；进待验证的再按 VERIFY §1 写 `待验证起` 与 `怎么验`（取第 3 步的 `HOWTO`；`HOWTO —` 时按 §1 写未免验原因，不再让需求方重跑你跑过的命令）。
 
 **C2. 其他结果**（`RESULT` 不是 `DONE`，以及 FAILED / 超时 / 停滞 / 无报告）：Read `$SK/OUTCOMES.md` 按 §1 定结论；FAILED 类结论的回滚按 §2。
 

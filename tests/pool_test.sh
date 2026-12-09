@@ -41,6 +41,9 @@ cat > "$tmp/backlog.md" <<'MD'
 |----|------|------|------|------|------|
 | T-004 | 衍生的 | 测试 | 待开始 | — | 来源：T-001 review M1；AI 衍生 P3，只录不做 |
 | T-005 | 取消的 | 测试 | 已取消 | — | — |
+| T-006 | 少了行尾竖线 | 测试 | 待开始 | — | x
+  | T-007 | 有缩进 | 测试 | 待开始 | — | x |
+| **T-008** | 加粗 ID | 测试 | 待开始 | — | x |
 
 ## 待决策
 
@@ -55,7 +58,8 @@ eq "只列未完成任务，转义竖线不切列，标记带出来" \
 "T-001 | P1 | 待开始 | — | 修 \`a \\| b\` 的解析 | 自动失败×1
 T-003 | P1 | 待决策 | T-001 | 等决策的 | 暂停前状态：待开始、默认通过：否
 T-004 | P3 | 待开始 | — | 衍生的 | AI 衍生只录不做" "$(printf '%s\n' "$out" | grep '^T-')"
-eq "计数行" "COUNT P0=0 P1=2 P2=0 P3=1" "$(printf '%s\n' "$out" | tail -1 | sed 's/ · .*//')"
+eq "计数行" "COUNT P0=0 P1=2 P2=0 P3=1 UNPARSED=3" "$(printf '%s\n' "$out" | tail -1 | sed 's/ · .*//')"
+eq "解析不出的任务行报出来" "UNPARSED T-006,UNPARSED T-007,UNPARSED T-008" "$(printf '%s\n' "$out" | grep '^UNPARSED' | paste -sd, -)"
 eq "按状态计数" "待决策 1 · 待开始 2" "$(printf '%s\n' "$out" | tail -1 | sed 's/^[^·]* · //' | tr '·' '\n' | sed 's/^ *//;s/ *$//' | sort | paste -sd'·' - | sed 's/·/ · /g')"
 eq "备注正文不出现" "" "$(printf '%s\n' "$out" | grep -E '验收|来源' || true)"
 

@@ -97,7 +97,8 @@ if (( evidence )); then
     tsec="$(time_sec "$ev.test")"
     # 输出尾部按 4 空格缩进成代码块：里面的 ``` 或 ### T-xxx 不会切断 dev-progress 的记录
     # 报告的全部假设（backlog 备注只抄 [行为] 项，[实现] 项留在这里随证据归档）
-    assume="$(sed -n 's/^ASSUMPTIONS: //p' .claude/auto/report 2>/dev/null | head -n 1)"
+    # 续行（下一个字段名之前的行）一并取，合成一行
+    assume="$(awk '/^ASSUMPTIONS: /{on=1; sub(/^ASSUMPTIONS: /, ""); printf "%s", $0; next} on && (/^[A-Z_]+:/ || /^=== /){exit} on{printf " %s", $0}' .claude/auto/report 2>/dev/null)"
     { echo "开工提交 \`${start:0:7}\` · 定义指纹 \`${def_hash:-—}\` · 测试 ${verdict:-—}${tsec:+（耗时 ${tsec}s）}"
       [[ -n "$assume" && "$assume" != "—" ]] && echo "假设：$assume"
       echo

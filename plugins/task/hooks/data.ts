@@ -80,7 +80,7 @@ export function noteClauses(note: string): string[] {
 
 /** The acceptance a clause states (`验收：…`), or '' when it states none. */
 export function clauseAcceptance(clause: string): string {
-  return /验收[：:]\s*(.+)/.exec(clause)?.[1]?.trim() ?? ''
+  return /^验收[：:]\s*(.+)/.exec(clause)?.[1]?.trim() ?? ''
 }
 
 /** The task's acceptance: the first clause of its note that states one. */

@@ -9,7 +9,7 @@
 | `.claude/auto/STOP` | 需求方 / 调度员 | 存在 = 当前任务做完后停机 |
 | `.claude/auto/notified` | `notify.sh` | 已发通知的去重键（不用手动维护） |
 | `.claude/auto/dispatcher` | 插件钩子 | 调度员会话 id（不用手动维护） |
-| `.claude/auto/dispatched` | 插件钩子 | 最近一次放行派发的 nonce，同一口令不再放行（不用手动维护） |
+| `.claude/auto/dispatched` | 插件钩子 | 最近一次派出成功的 worker：`nonce=` `agent=` `output=`；同一口令不再放行，它没结束时不放行新派发（不用手动维护） |
 | `.claude/auto/verify-checked` | 调度员 | 当天已做过待验证到期检查的日期（`date +%F`） |
 | `.claude/auto/dirty-warned` | 调度员 | 上次提醒过的工作区脏文件清单（B5），同一批不重复提醒 |
 | `.claude/auto/idle-sig` | `tick.sh --mark-idle` | 进入空闲时 backlog / dev-plan 的指纹；没变心跳就不唤醒你 |

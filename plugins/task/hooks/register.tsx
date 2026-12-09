@@ -22,6 +22,7 @@ import {
   verifyOrder,
   verifyExpiry,
   parseCurrent,
+  parseKv,
   parseRunLog,
   parseSession,
   percent,
@@ -1028,33 +1029,29 @@ async function dispatcherDenial($: EngineInterface, path: string): Promise<strin
 
 // ---------------------------------------------------------------- dispatch guard
 
-/** Report nonces this process let a worker go out with; claimed before any await, so two calls in one message cannot both pass. */
+/** Report nonces this process has a dispatch out for or in flight; claimed before any await, so two calls in one message cannot both pass. */
 const dispatchedNonces = new Set<string>()
 const WORKER_NAME = /^worker-(T-\d+)\b/i
 /** A nonce as written in the prompt or in `current`: quotes, backticks and bold marks around it do not count. */
 const bareNonce = (raw: string | undefined) => (raw ?? '').replace(/[`"'*\s]/g, '').toLowerCase()
+/** Agent statuses that still hold the tree: a worker waiting on a permission or its own subagent is not done. Unknown words do not hold. */
+const HOLDING = new Set(['running', 'waiting', 'idle'])
 
-/** A worker the main loop sent that has not ended: by the name its Agent call gave, else a task ID in its description. */
-async function runningWorker($: EngineInterface): Promise<string | null> {
-  const infos = await $.agent.list().catch(() => [])
-  for (const a of infos) {
-    if (a.parentId || ENDED.has(a.status) || PARKED.has(a.status)) continue
-    const name = namesByDescription.get(a.description)
-    if (name ? WORKER_NAME.test(name) : a.type === 'general-purpose' && /\bT-\d+\b/.test(a.description)) return name ?? a.description
-  }
-  return null
-}
+type Dispatch = { base: string; nonce: string }
 
 /**
- * Why the main loop may not send this worker now, or null when it may. One
+ * Whether the main loop may send this worker now: `{ deny }`, or the dispatch
+ * to record once it launched (null: not a worker dispatch, or no pool). One
  * worker at a time, and one nonce sends one worker: a retried or repeated
  * Agent call once put seven workers on one tree. The dispatch must be written
- * to `current` first (task and nonce match), and `.claude/auto/dispatched`
- * keeps the last nonce sent across sessions. Resuming a worker goes by
- * SendMessage, not a second Agent call. A call counts as a worker's by its
- * `worker-T-0NN` name or by the 报告口令 its prompt carries.
+ * to `current` first (task and nonce match). `.claude/auto/dispatched` holds
+ * the last launch (`nonce=` `agent=` `output=`): a launched nonce is not sent
+ * again, and a worker of it that has not ended blocks every dispatch. A call
+ * that never launched records nothing, so the same nonce may go again. A call
+ * counts as a worker's by its `worker-T-0NN` name or the 报告口令 its prompt
+ * carries.
  */
-async function dispatchDenial($: EngineInterface, e: { agentId?: string }): Promise<string | null> {
+async function dispatchCheck($: EngineInterface, e: { agentId?: string }): Promise<{ deny: string } | Dispatch | null> {
   if (e.agentId) return null
   const input = e as unknown as { name?: unknown; prompt?: unknown }
   const name = typeof input.name === 'string' ? input.name : ''
@@ -1063,27 +1060,49 @@ async function dispatchDenial($: EngineInterface, e: { agentId?: string }): Prom
   if (!WORKER_NAME.test(name) && said === undefined) return null
   const task = (WORKER_NAME.exec(name)?.[1] ?? /交付任务\s*(T-\d+)/.exec(prompt)?.[1] ?? '').toUpperCase()
   const nonce = bareNonce(said)
-  if (nonce && dispatchedNonces.has(nonce)) return (await currentStrings($)).dispatchDup(task, nonce)
+  if (nonce && dispatchedNonces.has(nonce)) return { deny: (await currentStrings($)).dispatchDup(task, nonce) }
   if (nonce) dispatchedNonces.add(nonce)
-  const release = () => void dispatchedNonces.delete(nonce)
-  const running = await runningWorker($)
-  if (running) {
-    release()
-    return (await currentStrings($)).dispatchBusy(running)
+  const deny = async (text: (s: Strings) => string) => {
+    dispatchedNonces.delete(nonce)
+    return { deny: text(await currentStrings($)) }
   }
   const root = await findRoot($, await $.clock.now())
-  if (!root) return null
+  if (!root) {
+    dispatchedNonces.delete(nonce)
+    return null
+  }
   const base = `${root}/.claude/auto`
-  const [current, sent] = await Promise.all([readText($, `${base}/current`), readText($, `${base}/dispatched`)])
+  const [current, sent, infos] = await Promise.all([
+    readText($, `${base}/current`),
+    readText($, `${base}/dispatched`),
+    $.agent.list().catch(() => []),
+  ])
+  const last = parseKv(sent)
+  const live = last.agent ? infos.find(a => a.id === last.agent) : undefined
+  if (live && HOLDING.has(live.status)) return deny(s => s.dispatchBusy(live.description || last.agent!))
   const cur = parseCurrent(current)
   const curNonce = bareNonce(cur?.nonce)
   if (!nonce || !task || cur?.task.toUpperCase() !== task || curNonce !== nonce) {
-    release()
-    return (await currentStrings($)).dispatchUnregistered(task || '?', nonce || '—', cur ? `${cur.task} / ${curNonce || '—'}` : '—')
+    return deny(s => s.dispatchUnregistered(task || '?', nonce || '—', cur ? `${cur.task} / ${curNonce || '—'}` : '—'))
   }
-  if (bareNonce(sent) === nonce) return (await currentStrings($)).dispatchDup(task, nonce)
-  await $.fs.write(`${base}/dispatched`, `${nonce}\n`)
-  return null
+  if (bareNonce(last.nonce) === nonce) return deny(s => s.dispatchDup(task, nonce))
+  return { base, nonce }
+}
+
+/** After the Agent call answered: a launch is recorded in `dispatched` and `current` (agent and output); anything else frees the nonce. */
+async function recordDispatch($: EngineInterface, d: Dispatch, answer: unknown) {
+  const r = (answer as { result?: { agentId?: unknown; outputFile?: unknown } } | undefined)?.result
+  const agent = typeof r?.agentId === 'string' ? r.agentId : ''
+  if (!agent) {
+    dispatchedNonces.delete(d.nonce)
+    return
+  }
+  const output = typeof r?.outputFile === 'string' ? r.outputFile : ''
+  await $.fs.write(`${d.base}/dispatched`, `nonce=${d.nonce}\nagent=${agent}\n${output ? `output=${output}\n` : ''}`)
+  const current = await readText($, `${d.base}/current`)
+  if (!current || bareNonce(parseKv(current).nonce) !== d.nonce) return
+  const kept = current.split('\n').filter(l => l && !/^(agent|output)=/.test(l))
+  await $.fs.write(`${d.base}/current`, [...kept, `agent=${agent}`, ...(output ? [`output=${output}`] : [])].join('\n') + '\n')
 }
 
 // ---------------------------------------------------------------- dispatcher auto clear
@@ -1234,8 +1253,17 @@ export const register: Register = (on, options) => {
 
   // One nonce sends one worker. A failed guard lets the call through: it must not stop the loop dispatching.
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
-    const deny = await dispatchDenial($, e).catch(() => null)
-    return deny ? { deny } : next(e)
+    const check = await dispatchCheck($, e).catch(() => null)
+    if (check && 'deny' in check) return check
+    let answer
+    try {
+      answer = await next(e)
+    } catch (err) {
+      if (check) dispatchedNonces.delete(check.nonce)
+      throw err
+    }
+    if (check) await recordDispatch($, check, answer).catch(() => undefined)
+    return answer
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
