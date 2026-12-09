@@ -1030,33 +1030,58 @@ async function dispatcherDenial($: EngineInterface, path: string): Promise<strin
 
 /** Report nonces this process let a worker go out with; claimed before any await, so two calls in one message cannot both pass. */
 const dispatchedNonces = new Set<string>()
+const WORKER_NAME = /^worker-(T-\d+)\b/i
+/** A nonce as written in the prompt or in `current`: quotes, backticks and bold marks around it do not count. */
+const bareNonce = (raw: string | undefined) => (raw ?? '').replace(/[`"'*\s]/g, '').toLowerCase()
+
+/** A worker the main loop sent that has not ended: by the name its Agent call gave, else a task ID in its description. */
+async function runningWorker($: EngineInterface): Promise<string | null> {
+  const infos = await $.agent.list().catch(() => [])
+  for (const a of infos) {
+    if (a.parentId || ENDED.has(a.status) || PARKED.has(a.status)) continue
+    const name = namesByDescription.get(a.description)
+    if (name ? WORKER_NAME.test(name) : a.type === 'general-purpose' && /\bT-\d+\b/.test(a.description)) return name ?? a.description
+  }
+  return null
+}
 
 /**
  * Why the main loop may not send this worker now, or null when it may. One
- * nonce sends one worker: a retried or repeated Agent call for the same
- * dispatch once put seven workers on one tree. The dispatch must be written to
- * `current` first (task and nonce match), and `.claude/auto/dispatched` keeps
- * the last nonce sent across sessions. Resuming a worker goes by SendMessage,
- * not a second Agent call.
+ * worker at a time, and one nonce sends one worker: a retried or repeated
+ * Agent call once put seven workers on one tree. The dispatch must be written
+ * to `current` first (task and nonce match), and `.claude/auto/dispatched`
+ * keeps the last nonce sent across sessions. Resuming a worker goes by
+ * SendMessage, not a second Agent call. A call counts as a worker's by its
+ * `worker-T-0NN` name or by the 报告口令 its prompt carries.
  */
 async function dispatchDenial($: EngineInterface, e: { agentId?: string }): Promise<string | null> {
   if (e.agentId) return null
   const input = e as unknown as { name?: unknown; prompt?: unknown }
-  const task = typeof input.name === 'string' ? /^worker-(T-\d+)$/.exec(input.name)?.[1] : undefined
-  if (!task) return null
-  const nonce = typeof input.prompt === 'string' ? (/报告口令[：:]\s*([0-9a-fA-F]+)/.exec(input.prompt)?.[1] ?? '') : ''
+  const name = typeof input.name === 'string' ? input.name : ''
+  const prompt = typeof input.prompt === 'string' ? input.prompt : ''
+  const said = /报告口令[：:]\s*[`"'*]*([0-9a-fA-F]+)/.exec(prompt)?.[1]
+  if (!WORKER_NAME.test(name) && said === undefined) return null
+  const task = (WORKER_NAME.exec(name)?.[1] ?? /交付任务\s*(T-\d+)/.exec(prompt)?.[1] ?? '').toUpperCase()
+  const nonce = bareNonce(said)
   if (nonce && dispatchedNonces.has(nonce)) return (await currentStrings($)).dispatchDup(task, nonce)
   if (nonce) dispatchedNonces.add(nonce)
+  const release = () => void dispatchedNonces.delete(nonce)
+  const running = await runningWorker($)
+  if (running) {
+    release()
+    return (await currentStrings($)).dispatchBusy(running)
+  }
   const root = await findRoot($, await $.clock.now())
   if (!root) return null
   const base = `${root}/.claude/auto`
   const [current, sent] = await Promise.all([readText($, `${base}/current`), readText($, `${base}/dispatched`)])
   const cur = parseCurrent(current)
-  if (!nonce || cur?.task !== task || cur.nonce !== nonce) {
-    dispatchedNonces.delete(nonce)
-    return (await currentStrings($)).dispatchUnregistered(task)
+  const curNonce = bareNonce(cur?.nonce)
+  if (!nonce || !task || cur?.task.toUpperCase() !== task || curNonce !== nonce) {
+    release()
+    return (await currentStrings($)).dispatchUnregistered(task || '?', nonce || '—', cur ? `${cur.task} / ${curNonce || '—'}` : '—')
   }
-  if (sent?.trim() === nonce) return (await currentStrings($)).dispatchDup(task, nonce)
+  if (bareNonce(sent) === nonce) return (await currentStrings($)).dispatchDup(task, nonce)
   await $.fs.write(`${base}/dispatched`, `${nonce}\n`)
   return null
 }

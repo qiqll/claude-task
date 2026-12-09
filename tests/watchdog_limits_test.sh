@@ -93,6 +93,13 @@ setcur 7200 2400;           starts "watchdogGrace 90：催促后 40 分钟继续
 setconf $'**watchdogGrace：** 0'
 setcur 7200 2400;           starts "非法 watchdogGrace 按缺省 40 分钟停掉" "ACT watchdog-stop T-001" "$(tick)"
 
+# ---- tick.sh 派发没完成（current 没有 output 行）----
+setconf ""
+nooutput() { setcur "$1"; grep -v '^output=' .claude/auto/current > "$tmp/cur" && mv "$tmp/cur" .claude/auto/current; }
+nooutput 60;   starts "没有 output、刚派 1 分钟：等" "NOOP 刚派发，等 output" "$(tick)"
+nooutput 600;  eq "没有 output、过了 10 分钟：叫调度员核对" "ACT dispatch T-001" "$(tick)"
+nooutput 20000; eq "没有 output 先于超时判定" "ACT dispatch T-001" "$(tick)"
+
 echo
 if (( fails )); then echo "$fails 项失败"; exit 1; fi
 echo "全部通过"

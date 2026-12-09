@@ -7,7 +7,7 @@
 #     ACT 的原因：resume（phase=accepting/accepted 被打断） report（worker 报告已产出） timeout（开工 ≥ workerTimeout，缺省 3 小时）
 #                 watchdog（IDLE/SPIN，未催促过） watchdog-stop（催促后 ≥ watchdogGrace，缺省 40 分钟，仍停滞） watchdog-error（检测失败，未记过）
 #                 phase（current 的 phase 不认识）；report 只认 report_seen 行数之后的新报告 inbox（有新投递） pool（backlog / dev-plan 自上次空闲后有变化）
-#                 verify（今天还没做待验证到期检查）
+#                 verify（今天还没做待验证到期检查） dispatch（phase=running 却没有 output 行、开工已过 10 分钟：派发可能没完成）
 #   退出码：0=NOOP  1=ACT  2=用法错误
 #   两个时限读 backlog 头部的 `**workerTimeout：** <分钟>` / `**watchdogGrace：** <分钟>`（worker_progress.sh --limits 解析，非法值回落缺省）。
 #   唯一的写操作：worker_progress.sh 恢复 OK 时删掉 current 的 nudged / watch_ok 行（规则「恢复 OK 时删掉，下次停滞重新计数」）。
@@ -51,6 +51,11 @@ if [[ -f "$cur" ]]; then
   if [[ -n "$nonce" && -n "$output" && -e "$output" ]]; then
     hits="$(grep -cF "NONCE: $nonce" "$output" 2>/dev/null)"
     (( ${hits:-0} > seen )) && act report "$task"
+  fi
+  # 派出后调度员才补 output 行（B7）：一直没有，多半是 Agent 调用被拒 / 中断，或补行前上下文被清理
+  if [[ "$phase" == running ]] && ! grep -q '^output=' "$cur"; then
+    [[ "$started" =~ ^[0-9]+$ ]] && (( now - started >= 600 )) && act dispatch "$task"
+    noop "刚派发，等 output（${task}）"
   fi
   [[ "$started" =~ ^[0-9]+$ ]] && (( now - started >= hard )) && act timeout "$task"
   [[ "$phase" == review_pending ]] && noop "等代审查修复（${task}）"
