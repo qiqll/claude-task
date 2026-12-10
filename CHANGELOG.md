@@ -2,10 +2,15 @@
 
 All notable changes to the `task` plugin. Versions follow [semver](https://semver.org/); the version in `plugins/task/.claude-plugin/plugin.json` is what Claude Code uses to detect updates.
 
+## 0.4.3 — 2026-12-10
+
+- Fixes a 0.4.2 regression found in review: a stray backtick in a note paired with a later one and hid the clauses between, so a frozen task definition could miss `外部验证：` or `默认通过：否` and auto acceptance could close a task meant for a person. A note with an odd number of backticks is no longer protected at all; the frozen definition also finds `默认通过：否` and `外部验证：` anywhere in the note as a fallback; `verify_split.sh` drops an unpaired backtick from `怎么验` instead of writing it into the backlog.
+- Corrected field report. The first version summed each turn's `total_cost_usd`, which is cumulative: the run cost $3.66 on 0.4.1 vs $5.93 on 0.3.16 (−38%), not $8.32 vs $15.88. What the version change can be credited with is on the dispatcher (peak context 92K vs 119K, VERIFY.md no longer read); workers were on par, and most of the time difference came from the old run waiting for a heartbeat, not from the version. `loop_usage.py` now reads the totals from the last `result` and counts full cache misses per agent.
+
 ## 0.4.2 — 2026-12-10
 
-- Commands in notes survive: a separator (`；` `;` ` · `) inside a closed backtick span no longer splits a note into clauses. This applies to the pane, to the task definition `accept_checks.sh --def` freezes at dispatch (an acceptance criterion with a command such as `python3 -c "import a; a.go()"` used to be frozen cut short), and to `/task:reflect`. `verify_split.sh` now rewrites separators only outside backticks, so a command in `怎么验` can be copied and run as written. An unclosed backtick protects nothing, so clauses after it (`默认通过：否` and the like) are still found.
-- Field report: `docs/reports/2026-12-09-loop-0.4.1-vs-0.3.16.md`. The same two tasks run by `/task:loop` on 0.4.1 and 0.3.16: $8.32 vs $15.88 for the run, dispatcher peak context 92K vs 119K, fresh cache writes about halved for the dispatcher and for each worker. `docs/reports/loop_usage.py` summarizes a headless run's stream-json output per agent.
+- Commands in notes survive: a separator (`；` `;` ` · `) inside a closed backtick span no longer splits a note into clauses. This applies to the pane, to the task definition `accept_checks.sh --def` freezes at dispatch (an acceptance criterion with a command such as `python3 -c "import a; a.go()"` used to be frozen cut short), and to `/task:reflect`. `verify_split.sh` now rewrites separators only outside backticks, so a command in `怎么验` can be copied and run as written. An unclosed backtick was meant to protect nothing, but it could still pair with a later one (fixed in 0.4.3).
+- Field report: `docs/reports/2026-12-09-loop-0.4.1-vs-0.3.16.md` (the cost figures first given here were wrong; see 0.4.3). `docs/reports/loop_usage.py` summarizes a headless run's stream-json output per agent.
 
 ## 0.4.1 — 2026-12-09
 

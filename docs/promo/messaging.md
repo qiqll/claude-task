@@ -5,7 +5,7 @@
 - 安装命令：`/plugin install task --marketplace qiqll/claude-task`
 - 仓库：https://github.com/qiqll/claude-task
 - 落地页：https://qiqll.github.io/claude-task/ （GitHub Pages，`main` 分支 `/docs` 目录）
-- 文案对齐版本：0.4.2（以 `plugins/task/.claude-plugin/plugin.json` 为准；发新版后按文末「能力覆盖清单」补齐各文件）
+- 文案对齐版本：0.4.3（以 `plugins/task/.claude-plugin/plugin.json` 为准；发新版后按文末「能力覆盖清单」补齐各文件）
 
 ## 一句话
 
