@@ -77,12 +77,13 @@ const SPAN_SEPS: [string, string][] = [
   [';', '\u0002'],
 ]
 
-/** A note split into its clauses, blanks and `—` dropped; a separator inside `…` does not split. */
+/** A note split into its clauses, blanks and `—` dropped; a separator inside `…` does not split (when every backtick is paired). */
 export function noteClauses(note: string): string[] {
   const hide = (span: string) => SPAN_SEPS.reduce((t, [sep, mark]) => t.split(sep).join(mark), span)
   const show = (clause: string) => SPAN_SEPS.reduce((t, [sep, mark]) => t.split(mark).join(sep), clause)
-  return note
-    .replace(/`[^`\n]*`/g, hide)
+  // A stray backtick would pair with a later span and swallow the clauses between: an odd count protects nothing.
+  const protect = (note.split('`').length - 1) % 2 === 0
+  return (protect ? note.replace(/`[^`\n]*`/g, hide) : note)
     .split(NOTE_SEP)
     .map(c => show(c).trim())
     .filter(c => c && c !== '—')

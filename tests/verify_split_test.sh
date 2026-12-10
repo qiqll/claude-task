@@ -128,7 +128,7 @@ eq "HOWTO：命令里的 ; 原样保留（面板不切反引号里的），| 照
 out="$(report 'x' '运行 `python3 -c "import a; a.go()"` 看输出；再核对文案 · 措辞')"
 eq "HOWTO：反引号外的 ; ； · 换逗号，反引号里的不动" "HOWTO 运行 \`python3 -c \"import a; a.go()\"\` 看输出，再核对文案，措辞" "$(line HOWTO "$out")"
 out="$(report 'x' '跑 `x；y 看结果；核对文案')"
-eq "HOWTO：没闭合的反引号不保护后面的分隔符" "HOWTO 跑 \`x，y 看结果，核对文案" "$(line HOWTO "$out")"
+eq "HOWTO：没闭合的反引号去掉、不保护后面的分隔符（不往 backlog 写落单的反引号）" "HOWTO 跑 x，y 看结果，核对文案" "$(line HOWTO "$out")"
 f="$tmp/pipe"
 { echo "=== TASK-AUTO REPORT ==="; echo 'TEST_CMD: bash t.sh | cat'; echo "VERIFY_MACHINE: x"; echo 'VERIFY_HUMAN: 跑 `bash t.sh \| cat` 看通过'; echo "=== END REPORT ==="; } > "$f"
 eq "TEST_CMD 含 | 时 \\| 写法也认得" "RULE_C yes" "$(line RULE_C "$(bash "$sk/verify_split.sh" "$f")")"

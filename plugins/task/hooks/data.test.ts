@@ -577,3 +577,7 @@ test('separators inside a backtick span stay in the clause: a command with ; or 
   // An unmatched backtick protects nothing: the clauses after it are still split.
   expect(noteClauses('验收：跑 `x 全过；默认通过：否')).toEqual(['验收：跑 `x 全过', '默认通过：否'])
 })
+
+test('a note with an odd number of backticks protects nothing: a stray one cannot pair with a later span and swallow clauses', () => {
+  expect(noteClauses('验收：跑 `make t` 全过；怎么验：跑 `x，y 看结果；默认通过：否；打回：`foo` 报错')).toContain('默认通过：否')
+})

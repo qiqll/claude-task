@@ -116,7 +116,9 @@ if (( n )); then
   howto="${steps[0]}"; for ((i = 1; i < n; i++)); do howto="$howto → ${steps[$i]}"; done
   # backlog 表格单元格的格式硬规则（VERIFY §1）：| 一律 \|；反引号外不出现 ; ； ·（面板与 accept_checks 按它们切子句，
   # 闭合的反引号段里不切，命令原样保留，复制出来能跑）
+  # 落单的反引号去掉：写进 backlog 后它会和别的子句里的反引号配对，把中间的子句吞掉
   howto="$(printf '%s' "$howto" | sed 's/\\|/|/g; s/|/\\|/g' | awk '
+    { t = $0; if (gsub(/`/, "`", t) % 2) { n = split($0, p, "`"); s = p[1]; for (i = 2; i <= n; i++) s = s (i == n ? "" : "`") p[i]; $0 = s } }
     function prose(x) { gsub(/ · /, "，", x); gsub(/；/, "，", x); gsub(/;/, "，", x); return x }
     { s = $0; out = ""
       while (match(s, /`[^`]*`/)) { out = out prose(substr(s, 1, RSTART - 1)) substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }

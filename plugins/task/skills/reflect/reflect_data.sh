@@ -52,7 +52,8 @@ awk '/^## 待决策/{on=1; next} /^## /{on=0} on && /^\| *T-[0-9]+/' .claude/bac
 
 echo "## 在池任务的失败与打回（不限日期；已归档任务的失败看上面的异常事件）"
 awk '/^\| *T-[0-9]+/' .claude/backlog.md | cells | awk -F'|' '
-function hide(x,   out, seg) {   # 闭合反引号段里的分隔符不切（与 accept_checks.sh def_text 同口径）
+function hide(x,   out, seg, t) {   # 闭合反引号段里的分隔符不切（与 accept_checks.sh def_text 同口径；反引号数是奇数就整条不保护）
+  t = x; if (gsub(/`/, "`", t) % 2) return x
   out = ""
   while (match(x, /`[^`]*`/)) {
     seg = substr(x, RSTART, RLENGTH); gsub(/ · /, "\003", seg); gsub(/；/, "\004", seg); gsub(/;/, "\005", seg)

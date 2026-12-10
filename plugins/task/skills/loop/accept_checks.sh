@@ -45,7 +45,8 @@ def_text() {
   awk -v id="$1" '
     function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
     # 闭合的反引号段里的 ；/;/ · 先换成占位符，切完子句再还原（命令原样，与面板 noteClauses 同口径）
-    function hide(x,   out, seg) {
+    function hide(x,   out, seg, t) {
+      t = x; if (gsub(/`/, "`", t) % 2) return x   # 反引号数是奇数：有落单的，整条不保护（免得它和后面的配对、吞掉中间的子句）
       out = ""
       while (match(x, /`[^`]*`/)) {
         seg = substr(x, RSTART, RLENGTH); gsub(/ · /, "\003", seg); gsub(/；/, "\004", seg); gsub(/;/, "\005", seg)
@@ -68,6 +69,10 @@ def_text() {
         else if (ext == "" && t ~ /^外部验证(：|:)/) ext = t
         else if (dp == "" && t ~ /^默认通过(：|:)/) dp = t
       }
+      # 宁严勿宽兜底：子句没认出、但整条备注里有的（被包进别的子句里），照样冻结（与面板 VERIFY_HOLD 的整条匹配同口径）
+      raw = c[7]
+      if (dp == "" && raw ~ /默认通过(：|:)[ \t]*否/) dp = "默认通过：否"
+      if (ext == "" && match(raw, /外部验证(：|:)[^；;]*/)) { ext = substr(raw, RSTART, RLENGTH); sub(/ · .*/, "", ext); ext = trim(ext) }
       out = "优先级=" sec "\n任务=" trim(c[3]) "\n验收=" acc "\n验收方式=" how "\n外部验证=" ext "\n默认通过=" dp
       gsub(/\001/, "\\|", out); print out; found = 1; exit
     }
