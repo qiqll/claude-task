@@ -2,6 +2,11 @@
 
 All notable changes to the `task` plugin. Versions follow [semver](https://semver.org/); the version in `plugins/task/.claude-plugin/plugin.json` is what Claude Code uses to detect updates.
 
+## 0.4.2 — 2026-12-10
+
+- Commands in notes survive: a separator (`；` `;` ` · `) inside a closed backtick span no longer splits a note into clauses. This applies to the pane, to the task definition `accept_checks.sh --def` freezes at dispatch (an acceptance criterion with a command such as `python3 -c "import a; a.go()"` used to be frozen cut short), and to `/task:reflect`. `verify_split.sh` now rewrites separators only outside backticks, so a command in `怎么验` can be copied and run as written. An unclosed backtick protects nothing, so clauses after it (`默认通过：否` and the like) are still found.
+- Field report: `docs/reports/2026-12-09-loop-0.4.1-vs-0.3.16.md`. The same two tasks run by `/task:loop` on 0.4.1 and 0.3.16: $8.32 vs $15.88 for the run, dispatcher peak context 92K vs 119K, fresh cache writes about halved for the dispatcher and for each worker. `docs/reports/loop_usage.py` summarizes a headless run's stream-json output per agent.
+
 ## 0.4.1 — 2026-12-09
 
 - Auto acceptance by script: the new `auto_accept.sh` implements VERIFY §2 (common conditions, then rules a / b / c) from the saved `accept_checks.sh` output, the test verdict, the worker report and the frozen task definition, and prints `AUTO a|b|c` or `AUTO no <reasons>`. The dispatcher runs it instead of reading `VERIFY.md` on every delivery, and writes the reasons into `怎么验` when a task goes to 待验证. It errs strict where the prose was loose: it reads only the last report block and checks its task and nonce against `current`, treats any High / Critical wording in `DERIVED` as an open finding, requires the frozen definition to match its fingerprint (a pre-fingerprint `DEF NONE` dispatch no longer auto-closes), and needs a `验收方式：自动` item exactly (not `非自动`). `tests/auto_accept_test.sh` covers each rule.

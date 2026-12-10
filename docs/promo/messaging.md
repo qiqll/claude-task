@@ -5,7 +5,7 @@
 - 安装命令：`/plugin install task --marketplace qiqll/claude-task`
 - 仓库：https://github.com/qiqll/claude-task
 - 落地页：https://qiqll.github.io/claude-task/ （GitHub Pages，`main` 分支 `/docs` 目录）
-- 文案对齐版本：0.4.1（以 `plugins/task/.claude-plugin/plugin.json` 为准；发新版后按文末「能力覆盖清单」补齐各文件）
+- 文案对齐版本：0.4.2（以 `plugins/task/.claude-plugin/plugin.json` 为准；发新版后按文末「能力覆盖清单」补齐各文件）
 
 ## 一句话
 
@@ -108,3 +108,4 @@
 | worker / 审查分别选模型（`workerModel` / `reviewerModel`） | 0.4.0 | ✓ | — | — | — |
 | 自动验收判定脚本化（`auto_accept.sh`）、审查只报能复现的问题 | 0.4.1 | ✓ | — | — | — |
 | `/task:reflect` 从运行记录提炼教训、给规则做减法 | 0.4.1 | ✓ | — | — | — |
+| 备注里反引号中的命令不被切开（`怎么验` 的命令可直接复制运行） | 0.4.2 | — | — | — | — |
