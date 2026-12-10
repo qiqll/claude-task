@@ -252,6 +252,7 @@ bash tests/pool_test.sh             # pool.sh open-task list used to pick tasks
 bash tests/evidence_test.sh         # accept_checks.sh --evidence keeps all assumptions
 bash tests/auto_accept_test.sh      # auto_accept.sh: auto-acceptance rules a / b / c
 bash tests/reflect_data_test.sh     # reflect_data.sh: /task:reflect signal summary
+bash tests/note_clauses_test.sh     # note clauses: separators inside backticks don't split
 claude --plugin-dir plugins/task     # load from source
 ```
 

@@ -51,10 +51,20 @@ awk '/^## 待决策/{on=1; next} /^## /{on=0} on && /^\| *T-[0-9]+/' .claude/bac
   awk -F'|' '{ q = $3; gsub(/^[ \t]+|[ \t]+$/, "", q); id = $2; gsub(/[ \t]/, "", id); print id " · " q }' | uncells | trunc 130 | none
 
 echo "## 在池任务的失败与打回（不限日期；已归档任务的失败看上面的异常事件）"
-awk '/^\| *T-[0-9]+/' .claude/backlog.md | cells | awk -F'|' '{
-  id = $2; gsub(/[ \t]/, "", id); note = $7
+awk '/^\| *T-[0-9]+/' .claude/backlog.md | cells | awk -F'|' '
+function hide(x,   out, seg) {   # 闭合反引号段里的分隔符不切（与 accept_checks.sh def_text 同口径）
+  out = ""
+  while (match(x, /`[^`]*`/)) {
+    seg = substr(x, RSTART, RLENGTH); gsub(/ · /, "\003", seg); gsub(/；/, "\004", seg); gsub(/;/, "\005", seg)
+    out = out substr(x, 1, RSTART - 1) seg; x = substr(x, RSTART + RLENGTH)
+  }
+  return out x
+}
+function show(x) { gsub(/\003/, " · ", x); gsub(/\004/, "；", x); gsub(/\005/, ";", x); return x }
+{
+  id = $2; gsub(/[ \t]/, "", id); note = hide($7)
   n = split(note, cl, /；|;| · /)
-  for (i = 1; i <= n; i++) { t = cl[i]; gsub(/^[ \t]+|[ \t]+$/, "", t)
+  for (i = 1; i <= n; i++) { t = show(cl[i]); gsub(/^[ \t]+|[ \t]+$/, "", t)
     if (t ~ /^(自动失败×[0-9]+|打回（|重开（)/) print id " · " t }
 }' | uncells | trunc 150 | none
 

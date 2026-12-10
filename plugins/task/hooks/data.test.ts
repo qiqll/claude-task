@@ -567,3 +567,13 @@ test('workerModel goes to the loop worker, reviewerModel to the reviews that wor
   expect(loopAgentModel(review, set, 'ag-2')).toBeUndefined()
   expect(loopAgentModel(review, set, undefined)).toBeUndefined()
 })
+
+test('separators inside a backtick span stay in the clause: a command with ; or · is not cut', () => {
+  expect(noteClauses('验收：跑 `python3 -c "import a; a.run()"` 全过 · 怎么验：运行 `x；y · z` 看输出；默认通过：否')).toEqual([
+    '验收：跑 `python3 -c "import a; a.run()"` 全过',
+    '怎么验：运行 `x；y · z` 看输出',
+    '默认通过：否',
+  ])
+  // An unmatched backtick protects nothing: the clauses after it are still split.
+  expect(noteClauses('验收：跑 `x 全过；默认通过：否')).toEqual(['验收：跑 `x 全过', '默认通过：否'])
+})

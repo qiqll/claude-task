@@ -14,7 +14,7 @@
 #                                       或任何地方出现 [行为] → BEHAVIOR，n 为这类条数（至少 1）
 #     HUMAN <n>                         去掉调度员已跑过的命令后，剩下的需人判断步骤数（0 = 没有）
 #     RULE_C yes | RULE_C no            报告侧满足规则 (c)：NEW、MACHINE yes、ASSUME 不是 BEHAVIOR、HUMAN 0
-#     HOWTO <怎么验> | HOWTO —           剩下的步骤用 → 连起来（| 写成 \|，; ； · 换成逗号，可直接写进 backlog）；没有剩下的写 —
+#     HOWTO <怎么验> | HOWTO —           剩下的步骤用 → 连起来（| 写成 \|，反引号外的 ; ； · 换成逗号，反引号里的命令原样保留，可直接写进 backlog）；没有剩下的写 —
 #   步骤按反引号外的 → / -> 切。「已跑过的命令」= TEST_CMD（空白归一、\| 还原后比较，外层反引号去掉）：
 #     一步里的反引号命令都是它，去掉命令和「跑 / 看末行全部通过」这类填充词后什么都不剩 → 这一步删掉；
 #     还剩别的内容（打开界面、核对文案…）→ 保留，只去掉命令；没有反引号的步骤一律保留。
@@ -114,8 +114,13 @@ n=${#steps[@]}
 howto="—"
 if (( n )); then
   howto="${steps[0]}"; for ((i = 1; i < n; i++)); do howto="$howto → ${steps[$i]}"; done
-  # backlog 表格单元格的格式硬规则（VERIFY §1）：| 一律 \|，不出现 ; ； ·
-  howto="$(printf '%s' "$howto" | sed 's/\\|/|/g; s/|/\\|/g; s/ · /，/g; s/；/，/g; s/;/，/g')"
+  # backlog 表格单元格的格式硬规则（VERIFY §1）：| 一律 \|；反引号外不出现 ; ； ·（面板与 accept_checks 按它们切子句，
+  # 闭合的反引号段里不切，命令原样保留，复制出来能跑）
+  howto="$(printf '%s' "$howto" | sed 's/\\|/|/g; s/|/\\|/g' | awk '
+    function prose(x) { gsub(/ · /, "，", x); gsub(/；/, "，", x); gsub(/;/, "，", x); return x }
+    { s = $0; out = ""
+      while (match(s, /`[^`]*`/)) { out = out prose(substr(s, 1, RSTART - 1)) substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
+      print out prose(s) }')"
 fi
 
 rc=no

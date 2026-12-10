@@ -40,19 +40,29 @@ porcelain_paths() {
 }
 if [[ "${1:-}" == "--dirty" ]]; then porcelain_paths | paste -sd, -; exit 0; fi
 
-# 任务定义：所在优先级表、标题、备注里第一条「验收：」「外部验证：」「默认通过：」子句和全部「验收方式：」子句（子句按 ；/;/ · 切，冒号全角半角都认），每行 key=value
+# 任务定义：所在优先级表、标题、备注里第一条「验收：」「外部验证：」「默认通过：」子句和全部「验收方式：」子句（子句按反引号外的 ；/;/ · 切，冒号全角半角都认），每行 key=value
 def_text() {
   awk -v id="$1" '
     function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
+    # 闭合的反引号段里的 ；/;/ · 先换成占位符，切完子句再还原（命令原样，与面板 noteClauses 同口径）
+    function hide(x,   out, seg) {
+      out = ""
+      while (match(x, /`[^`]*`/)) {
+        seg = substr(x, RSTART, RLENGTH); gsub(/ · /, "\003", seg); gsub(/；/, "\004", seg); gsub(/;/, "\005", seg)
+        out = out substr(x, 1, RSTART - 1) seg; x = substr(x, RSTART + RLENGTH)
+      }
+      return out x
+    }
+    function show(x) { gsub(/\003/, " · ", x); gsub(/\004/, "；", x); gsub(/\005/, ";", x); return x }
     /^## / { sec = ""; if ($0 ~ /^## P[0-3]/) sec = substr($0, 4, 2); next }
     sec == "" || !/^\|/ { next }
     {
       line = $0; gsub(/\\\|/, "\001", line)
       n = split(line, c, "|"); if (n < 8 || trim(c[2]) != id) next
-      note = c[7]; gsub(/；|;| · /, "\002", note)
+      note = hide(c[7]); gsub(/；|;| · /, "\002", note)
       m = split(note, cl, "\002"); acc = ""; how = ""; ext = ""; dp = ""
       for (i = 1; i <= m; i++) {
-        t = trim(cl[i])
+        t = show(trim(cl[i]))
         if (acc == "" && t ~ /^验收(：|:)/) acc = t
         else if (t ~ /^验收方式(：|:)/) how = how (how == "" ? "" : "、") t   # 自动 / 红转绿可能各写一条，都要冻结
         else if (ext == "" && t ~ /^外部验证(：|:)/) ext = t

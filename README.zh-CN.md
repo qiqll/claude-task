@@ -252,6 +252,7 @@ bash tests/pool_test.sh             # pool.sh 挑任务用的未完成任务清�
 bash tests/evidence_test.sh         # accept_checks.sh --evidence 保留全部假设
 bash tests/auto_accept_test.sh      # auto_accept.sh 自动验收规则 a / b / c
 bash tests/reflect_data_test.sh     # reflect_data.sh：/task:reflect 取数
+bash tests/note_clauses_test.sh     # 备注切子句：反引号里的分隔符不切
 claude --plugin-dir plugins/task     # 从源码加载
 ```
 

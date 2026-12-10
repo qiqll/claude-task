@@ -67,14 +67,24 @@ export function normalizeStatus(raw: string): string {
   return text
 }
 
-/** What separates a note's clauses (`来源：…；验收：… · 自动交付：…`). */
+/** What separates a note's clauses (`来源：…；验收：… · 自动交付：…`), outside backtick spans. */
 const NOTE_SEP = /\s*(?:[；;\n]| · )\s*/
 
-/** A note split into its clauses, blanks and `—` dropped. */
+/** Separators inside a closed backtick span (a command) stand for themselves, so they are swapped out before splitting. */
+const SPAN_SEPS: [string, string][] = [
+  [' · ', '\u0003'],
+  ['；', '\u0001'],
+  [';', '\u0002'],
+]
+
+/** A note split into its clauses, blanks and `—` dropped; a separator inside `…` does not split. */
 export function noteClauses(note: string): string[] {
+  const hide = (span: string) => SPAN_SEPS.reduce((t, [sep, mark]) => t.split(sep).join(mark), span)
+  const show = (clause: string) => SPAN_SEPS.reduce((t, [sep, mark]) => t.split(mark).join(sep), clause)
   return note
+    .replace(/`[^`\n]*`/g, hide)
     .split(NOTE_SEP)
-    .map(c => c.trim())
+    .map(c => show(c).trim())
     .filter(c => c && c !== '—')
 }
 
