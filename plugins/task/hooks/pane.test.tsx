@@ -1019,6 +1019,49 @@ test('the loop started through the Skill tool names its session the dispatcher; 
   expect(files['/proj/.claude/auto/dispatcher']).toBe('me\n')
 })
 
+test('a first /task:loop in a fresh clone, before .claude/auto exists, still names its session the dispatcher', async ($, on) => {
+  const files: Record<string, string> = { '/proj/.claude/backlog.md': BACKLOG }
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('session.id', () => ({ value: 'me' }))
+  on('clock.now', () => ({ value: new Date(2026, 10, 15, 12, 0, 0).getTime() }))
+  // Only the pool exists: no .claude/auto directory yet.
+  on('fs.exists', (_$, e) => ({ value: e.path in files }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', (_$, e) => (files[e.path] === undefined ? { deny: 'ENOENT' } : { value: files[e.path]! }))
+  on('fs.write', (_$, e) => {
+    files[e.path] = e.text
+    return { value: undefined }
+  })
+  on('process.run', () => ({ deny: 'not macOS' }))
+  on('env.get', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('tool.call', () => ({ result: {} as never }))
+  await $.tool.call({ tool: 'Skill', skill: 'task:loop', args: 'max=2' } as never)
+  expect(files['/proj/.claude/auto/dispatcher']).toBe('me\n')
+})
+
+test('a typed /task:loop names its session the dispatcher: it reaches the turn expanded, never through the Skill tool', async ($, on) => {
+  const files: Record<string, string> = { '/proj/.claude/backlog.md': BACKLOG }
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('session.id', () => ({ value: 'me' }))
+  on('clock.now', () => ({ value: new Date(2026, 10, 15, 12, 0, 0).getTime() }))
+  on('fs.exists', (_$, e) => ({ value: e.path in files }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', (_$, e) => (files[e.path] === undefined ? { deny: 'ENOENT' } : { value: files[e.path]! }))
+  on('fs.write', (_$, e) => {
+    files[e.path] = e.text
+    return { value: undefined }
+  })
+  on('process.run', () => ({ deny: 'not macOS' }))
+  on('env.get', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('command.run', () => ({ text: '' }))
+  await $.command.run({ ...RUN, command: 'task:status' })
+  expect(files['/proj/.claude/auto/dispatcher']).toBeUndefined()
+  await $.command.run({ ...RUN, command: 'task:loop', args: 'max=2' })
+  expect(files['/proj/.claude/auto/dispatcher']).toBe('me\n')
+})
+
 test('one nonce sends one worker: current comes first, a launch is recorded, a repeat or a same-message twin is blocked', async ($, on) => {
   let files: Record<string, string> = { ...FILES }
   const sent: string[] = []

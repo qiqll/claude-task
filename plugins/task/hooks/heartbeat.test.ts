@@ -1,7 +1,5 @@
 import { expect, test } from 'claude-code/testing'
 
-import { HEARTBEAT_WARM_PROMPT, heartbeatActPrompt } from './data'
-
 const ROOT = '/proj'
 const HEARTBEAT =
   `task 心跳：运行 cd '${ROOT}' && bash '/plugins/task/skills/loop/tick.sh'。` +
@@ -9,7 +7,7 @@ const HEARTBEAT =
 
 const DISPATCHER = `${ROOT}/.claude/auto/dispatcher`
 
-type Tick = { exitCode: number; stdout: string; deny?: string; runs: number }
+type Tick = { exitCode: number; stdout: string; deny?: string; runs: number; envs?: (Record<string, string> | undefined)[] }
 
 /** The pool root, this session's id and tick.sh's answer — everything the gate reads, once per test. */
 function mock(on: Parameters<Parameters<typeof test>[1]>[1], tick: Tick, dispatcher = 'sess-1') {
@@ -23,8 +21,9 @@ function mock(on: Parameters<Parameters<typeof test>[1]>[1], tick: Tick, dispatc
   on('fs.exists', (_$, e) => ({ value: e.path in files }))
   on('fs.list', () => ({ value: [] }))
   on('fs.read', (_$, e) => (files[e.path] === undefined ? { deny: `ENOENT ${e.path}` } : { value: files[e.path] }))
-  on('process.run', () => {
+  on('process.run', (_$, e) => {
     tick.runs += 1
+    tick.envs?.push(e.init?.env)
     if (tick.deny) return { deny: tick.deny }
     return { value: { exitCode: tick.exitCode, stdout: tick.stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -41,15 +40,15 @@ test('an idle heartbeat is dropped before any turn starts', async ($, on) => {
   expect(tick.runs).toBe(1)
 })
 
-test('a worker running warm keeps the cache: one word, no skill', async ($, on) => {
-  const tick: Tick = { exitCode: 3, stdout: 'WARM worker 正常（T-071 OK out=1m tree=1m）\n', runs: 0 }
+test('WARM and ACT go on as they came, with tick.sh told it runs for the gate', async ($, on) => {
+  const envs: (Record<string, string> | undefined)[] = []
+  const tick: Tick = { exitCode: 3, stdout: 'WARM worker 正常（T-071 OK out=1m tree=1m）\n', runs: 0, envs }
   mock(on, tick)
-  expect(await $.prompt.submit(heartbeat)).toEqual({ text: HEARTBEAT_WARM_PROMPT })
-})
-
-test('ACT passes the prompt on with tick.sh already run', async ($, on) => {
-  mock(on, { exitCode: 1, stdout: 'ACT report T-071\n', runs: 0 })
-  expect(await $.prompt.submit(heartbeat)).toEqual({ text: heartbeatActPrompt('ACT report T-071') })
+  expect(await $.prompt.submit(heartbeat)).toEqual({ text: HEARTBEAT })
+  tick.exitCode = 1
+  tick.stdout = 'ACT report T-071\n'
+  expect(await $.prompt.submit(heartbeat)).toEqual({ text: HEARTBEAT })
+  expect(envs).toEqual([{ TASK_TICK_FROM_HOOK: '1' }, { TASK_TICK_FROM_HOOK: '1' }])
 })
 
 test('a usage error, a missing script and a failure to start all let the heartbeat through', async ($, on) => {

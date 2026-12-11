@@ -840,8 +840,8 @@ export function clearDigest(snap: Snapshot, tokens: number, now: number, { resum
   if (!resume) return lines.join('\n')
   lines.push(
     '',
-    '「task 心跳保温」提示只回「·」，不调用任何工具、不加载技能。',
-    '其他消息（worker 完成通知、带 tick.sh 输出的心跳、需求方说话）：先用 Skill 工具调用 task:loop，参数 resume-after-clear，再按其中规则处理这条消息；本轮清理后调用一次即可。',
+    '心跳 prompt：照它说的跑 tick.sh，输出 NOOP / WARM 只回「·」，不加载技能；ACT 才按下一句处理。',
+    '其他消息（worker 完成通知、tick.sh 输出 ACT 的心跳、需求方说话）：先用 Skill 工具调用 task:loop，参数 resume-after-clear，再按其中规则处理这条消息；本轮清理后调用一次即可。',
   )
   return lines.join('\n')
 }
@@ -857,8 +857,8 @@ export type HeartbeatGate = 'drop' | 'warm' | 'act' | 'pass'
 /**
  * tick.sh's exit code and line → what the plugin does with the heartbeat prompt: `0`
  * (NOOP) is dropped before a turn starts, so no model request is made and
- * nothing is added to the conversation; `3` (WARM) is answered with one word to
- * refresh the prompt cache; `1` (ACT) wakes the dispatcher with tick.sh's line.
+ * nothing is added to the conversation; `3` (WARM, the dispatcher answers one
+ * word and the prompt cache stays warm) and `1` (ACT) go on to the dispatcher.
  * A code whose line does not match (a script that died half way prints nothing),
  * any other code — a usage error, a script that is missing — passes the prompt
  * through unchanged, so a broken gate costs money but never loses a heartbeat.
@@ -874,14 +874,6 @@ export function heartbeatGate(exitCode: number, stdout: string): HeartbeatGate {
 /** Whether this submission is the loop's heartbeat: raised by the scheduler, carrying the heartbeat's words. */
 export function isHeartbeatPrompt(origin: { kind?: string } | undefined, text: string): boolean {
   return origin?.kind === 'scheduled-trigger' && text.trimStart().startsWith(HEARTBEAT_PREFIX)
-}
-
-/** WARM's prompt: one word, no tools, so the entry is refreshed at a cache read instead of rewritten. */
-export const HEARTBEAT_WARM_PROMPT = 'task 心跳保温：上下文保持原样，不要调用任何工具，只回复「·」。'
-
-/** ACT's prompt: tick.sh's line and the skill call it asks for, without a second shell round-trip. */
-export function heartbeatActPrompt(line: string): string {
-  return `task 心跳：tick.sh 已由插件运行，输出为「${line}」。用 Skill 工具调用 task:loop，参数是「tick ${line}」。`
 }
 
 /** What shows where a dropped heartbeat would have run: its reason, short, behind one dot. */

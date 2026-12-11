@@ -7,6 +7,7 @@
 #   - 刚闲下来的前 2 次心跳 → WARM 空闲，之后 NOOP 空闲
 #   - 空闲 ≥ `**idleStop：**` 分钟 → ACT stop（缺省 120，0 = 不自动停，非法值回落缺省）
 #   - `--mark-idle` 写 idle-since 并把 idle-warm-n 清零
+#   - 钩子（TASK_TICK_FROM_HOOK=1）判出 WARM / ACT 时留结论，同一次心跳模型再跑时取用一次，不重判、不重复记数
 #   用法：bash tests/heartbeat_tick_test.sh（在仓库任意位置运行，需要 git、perl）
 set -uo pipefail
 
@@ -88,6 +89,20 @@ runtick; eq "写法不认：回落缺省 120 分钟" "1" "$rc"; eq "ACT 原因" 
 setconf $'**idleStop：** 1\n**idleStop：** 900'
 idle 120
 runtick; eq "同键多行取第一行" "1" "$rc"; eq "ACT 原因" "ACT stop 空闲 2 分钟" "$out_line"
+
+# ---- 钩子判过的心跳：模型在同一次心跳里再跑，取钩子的结论，不重判、不重复记数 ----
+rm -f .claude/auto/current
+setconf ""
+bash "$sk/tick.sh" --mark-idle > /dev/null
+hook() { out_line="$(TASK_TICK_FROM_HOOK=1 bash "$sk/tick.sh" 2>&1)"; rc=$?; }
+hook;    eq "钩子调用：WARM 1/2" "WARM 空闲（1/2）" "$out_line"
+runtick; eq "随后模型自跑：取钩子结论" "WARM 空闲（1/2）" "$out_line"; eq "退出码同钩子" "3" "$rc"
+eq "计数没有被模型那次再加" "1" "$(cat .claude/auto/idle-warm-n)"
+runtick; eq "结论只取一次：再跑就重新判" "WARM 空闲（2/2）" "$out_line"
+hook;    eq "钩子判 NOOP 不留结论" "NOOP 空闲" "$out_line"
+[[ -f .claude/auto/tick-hook ]] && { echo "FAIL NOOP 不该写 tick-hook"; fails=$((fails + 1)); } || echo "ok   NOOP 不写 tick-hook"
+printf '%s\n%s\n%s\n' "$((now - 600))" 1 "ACT report T-009" > .claude/auto/tick-hook
+runtick; eq "过期的钩子结论不用" "NOOP 空闲" "$out_line"
 
 echo
 if (( fails )); then echo "$fails 项失败"; exit 1; fi

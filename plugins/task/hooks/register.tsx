@@ -14,11 +14,9 @@ import {
   dispatcherForbidden,
   dispatcherWaiting,
   duration,
-  heartbeatActPrompt,
   heartbeatGate,
   heartbeatQuiet,
   isHeartbeatPrompt,
-  HEARTBEAT_WARM_PROMPT,
   isOpenHumanBlock,
   loopStatusOf,
   workerTimeoutMsOf,
@@ -1000,7 +998,8 @@ const RUN_LOG_TAIL = 65_536
 async function claimDispatcher($: EngineInterface, text: string) {
   if (!/^\s*\/task:loop(\s|$)/.test(text)) return
   const root = await findRoot($, await $.clock.now())
-  if (!root || !(await $.fs.exists(`${root}/.claude/auto`))) return
+  // No `.claude/auto` yet is the normal first run (it is gitignored, so a fresh clone lacks it): write creates it.
+  if (!root) return
   const id = await $.session.id()
   if ((await readText($, `${root}/.claude/auto/dispatcher`))?.trim() !== id) await $.fs.write(`${root}/.claude/auto/dispatcher`, `${id}\n`)
 }
@@ -1224,12 +1223,11 @@ export const register: Register = (on, options) => {
   })
 
   /**
-   * Heartbeat gate: the loop's cron prompt is answered by tick.sh before any
+   * Heartbeat gate: the loop's cron prompt is judged by tick.sh before any
    * model request. NOOP is dropped, so an idle heartbeat costs nothing and adds
-   * nothing to the conversation; WARM is answered with one word, which refreshes
-   * the prompt cache at a read instead of rewriting it; ACT wakes the dispatcher
-   * with tick.sh's line already in the prompt. Another session, a prompt the
-   * person typed and a failed call all pass through untouched.
+   * nothing to the conversation; WARM and ACT go through, and the dispatcher's
+   * own tick.sh run in that turn reads the verdict cached here. Another
+   * session, a prompt the person typed and a failed call all pass untouched.
    */
   on('prompt.submit', async ($, e, next) => {
     // Queued behind a running turn: judged now it would be stale by the time it runs, and tick.sh
@@ -1240,19 +1238,15 @@ export const register: Register = (on, options) => {
     if (!root) return next(e)
     const tick = await $.process.run(['bash', `${$.plugin.root}/skills/loop/tick.sh`], {
       cwd: root,
+      env: { TASK_TICK_FROM_HOOK: '1' },
       timeoutMs: TICK_TIMEOUT_MS,
     }).catch(() => null)
     if (!tick) return next(e)
-    switch (heartbeatGate(tick.exitCode, tick.stdout)) {
-      case 'drop':
-        return { drop: heartbeatQuiet(tick.stdout) }
-      case 'warm':
-        return next({ ...e, text: HEARTBEAT_WARM_PROMPT })
-      case 'act':
-        return next({ ...e, text: heartbeatActPrompt(tick.stdout.split('\n', 1)[0].trim()) })
-      default:
-        return next(e)
-    }
+    // Only a drop is the hook's to make. The engine runs a scheduled prompt as stored (a rewritten text does
+    // not reach the model), so WARM and ACT go on as they came: the prompt has the dispatcher run tick.sh,
+    // which hands back the verdict cached here instead of judging the beat twice.
+    if (heartbeatGate(tick.exitCode, tick.stdout) === 'drop') return { drop: heartbeatQuiet(tick.stdout) }
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
@@ -1300,6 +1294,13 @@ export const register: Register = (on, options) => {
   })
 
   // `开始` / `继续` reach the loop through the Skill tool rather than a typed /task:loop: that names the dispatcher too.
+  // A typed `/task:loop` reaches turn.start already expanded into the skill's text, and never passes the Skill
+  // tool: the slash command itself is where the person's session becomes the dispatcher.
+  on('command.run', { command: 'task:loop' }, async ($, e, next) => {
+    await claimDispatcher($, `/task:loop ${e.args}`).catch(() => undefined)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
     const input = e as unknown as { skill?: unknown; args?: unknown }
     if (!e.agentId && input.skill === 'task:loop') {

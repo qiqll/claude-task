@@ -10,11 +10,9 @@ import {
   cellWidth,
   dispatcherForbidden,
   duration,
-  heartbeatActPrompt,
   heartbeatGate,
   heartbeatQuiet,
   isHeartbeatPrompt,
-  HEARTBEAT_WARM_PROMPT,
   isOpenHumanBlock,
   loopAgentModel,
   loopStatusOf,
@@ -597,8 +595,6 @@ describe('heartbeat gate', () => {
     expect(isHeartbeatPrompt(undefined, text)).toBe(false)
     // Another scheduled job in the same session is not a heartbeat.
     expect(isHeartbeatPrompt({ kind: 'scheduled-trigger' }, '/task:loop tick')).toBe(false)
-    // The two prompts the gate writes itself never count as heartbeats.
-    expect(isHeartbeatPrompt({ kind: 'scheduled-trigger' }, HEARTBEAT_WARM_PROMPT)).toBe(false)
   })
 
   test('tick.sh exit codes: 0 drops, 3 warms, 1 acts, anything else passes', () => {
@@ -622,16 +618,5 @@ describe('heartbeat gate', () => {
     expect(heartbeatQuiet('NOOP worker 正常（T-1 OK out=2m tree=1m）')).toBe('· worker 正常（T-1 OK out=2m tree=1m）')
     expect(heartbeatQuiet('NOOP')).toBe('·')
     expect(heartbeatQuiet('')).toBe('·')
-  })
-
-  test("the ACT prompt carries tick.sh's line so the dispatcher need not run it again", () => {
-    expect(heartbeatActPrompt('ACT report T-071')).toBe(
-      'task 心跳：tick.sh 已由插件运行，输出为「ACT report T-071」。用 Skill 工具调用 task:loop，参数是「tick ACT report T-071」。',
-    )
-  })
-
-  test('the WARM prompt asks for one word and no tools', () => {
-    expect(HEARTBEAT_WARM_PROMPT).toContain('只回复「·」')
-    expect(HEARTBEAT_WARM_PROMPT).toContain('不要调用任何工具')
   })
 })

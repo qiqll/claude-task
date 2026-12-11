@@ -16,15 +16,23 @@
 #   两个时限读 backlog 头部的 `**workerTimeout：** <分钟>` / `**watchdogGrace：** <分钟>`（worker_progress.sh --limits 解析，非法值回落缺省）。
 #   空闲停机读 `**idleStop：** <分钟>`（缺省 120，0 = 不自动停；写法认不出也回落缺省）。
 #   写操作：worker_progress.sh 恢复 OK 时删掉 current 的 nudged / watch_ok 行（规则「恢复 OK 时删掉，下次停滞重新计数」）；
-#          WARM idle 时把计数写进 idle-warm-n，--mark-idle 时清零。
+#          WARM idle 时把计数写进 idle-warm-n，--mark-idle 时清零；钩子调用判出 WARM / ACT 时写 tick-hook（见 emit）。
 # 兼容 macOS bash 3.2 + BSD 工具，也兼容 GNU。
 set -uo pipefail
 
 SK="$(cd "$(dirname "$0")" && pwd)"
 A=.claude/auto
+# 插件的心跳钩子带 TASK_TICK_FROM_HOOK=1 调用：判出 WARM / ACT 时把结论记进 tick-hook，心跳原样交给模型后，
+# 模型按心跳 prompt 再跑一次本脚本，直接取这份结论（只取一次、120 秒内有效），同一次心跳不会判两遍、记两次数。
+emit() {
+  local rc="$1"; shift
+  echo "$*"
+  [[ "${TASK_TICK_FROM_HOOK:-}" == 1 && -d "$A" ]] && printf '%s\n%s\n%s\n' "$now" "$rc" "$*" > "$A/tick-hook"
+  exit "$rc"
+}
 noop() { echo "NOOP $*"; exit 0; }
-warm() { echo "WARM $*"; exit 3; }
-act() { echo "ACT $*"; exit 1; }
+warm() { emit 3 "WARM $*"; }
+act() { emit 1 "ACT $*"; }
 # 指纹含 git status：脏着进空闲、之后原样提交的，提交后指纹也会变
 sig() { { cat .claude/backlog.md .claude/dev-plan.md; git status --porcelain -- .claude/backlog.md .claude/dev-plan.md; } 2>/dev/null | cksum | tr -s ' ' | cut -d' ' -f1-2; }
 
@@ -50,11 +58,19 @@ if [[ "${1:-}" == "--mark-idle" ]]; then
 fi
 [[ -z "${1:-}" ]] || { echo "用法: $0 [--mark-idle]" >&2; exit 2; }
 
+now="$(date +%s)"
+if [[ "${TASK_TICK_FROM_HOOK:-}" == 1 ]]; then
+  rm -f "$A/tick-hook"
+elif [[ -f "$A/tick-hook" ]]; then
+  { read -r at; read -r rc; IFS= read -r line; } < "$A/tick-hook"
+  rm -f "$A/tick-hook"
+  if [[ "$at" =~ ^[0-9]+$ && "$rc" =~ ^[13]$ ]] && (( now - at <= 120 )); then echo "$line"; exit "$rc"; fi
+fi
+
 # 循环是否在跑：只看最后一条 START / STOP 行（与 VERIFY、qtask、面板同口径）
 last="$(grep -E '\| (START|STOP) \|' "$A/run.log" 2>/dev/null | tail -n 1)"
 [[ "$last" == *"| START |"* ]] || noop 循环未运行
 
-now="$(date +%s)"
 cur="$A/current"
 if [[ -f "$cur" ]]; then
   field() { sed -n "s/^$1=//p" "$cur" | head -n 1; }
