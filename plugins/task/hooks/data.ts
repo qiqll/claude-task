@@ -855,17 +855,19 @@ export const HEARTBEAT_PREFIX = 'task 心跳：'
 export type HeartbeatGate = 'drop' | 'warm' | 'act' | 'pass'
 
 /**
- * tick.sh's exit code → what the plugin does with the heartbeat prompt: `0`
+ * tick.sh's exit code and line → what the plugin does with the heartbeat prompt: `0`
  * (NOOP) is dropped before a turn starts, so no model request is made and
  * nothing is added to the conversation; `3` (WARM) is answered with one word to
  * refresh the prompt cache; `1` (ACT) wakes the dispatcher with tick.sh's line.
- * Any other code — a usage error, a script that is missing — passes the prompt
+ * A code whose line does not match (a script that died half way prints nothing),
+ * any other code — a usage error, a script that is missing — passes the prompt
  * through unchanged, so a broken gate costs money but never loses a heartbeat.
  */
-export function heartbeatGate(exitCode: number): HeartbeatGate {
-  if (exitCode === 0) return 'drop'
-  if (exitCode === 3) return 'warm'
-  if (exitCode === 1) return 'act'
+export function heartbeatGate(exitCode: number, stdout: string): HeartbeatGate {
+  const line = stdout.split('\n', 1)[0] ?? ''
+  if (exitCode === 0 && /^NOOP\b/.test(line)) return 'drop'
+  if (exitCode === 3 && /^WARM\b/.test(line)) return 'warm'
+  if (exitCode === 1 && /^ACT \S/.test(line)) return 'act'
   return 'pass'
 }
 

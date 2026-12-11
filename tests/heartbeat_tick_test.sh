@@ -57,6 +57,8 @@ rm -f notes.txt
 # ---- review_pending：等 worker 修，保温 ----
 setcur 600 review_pending "report_seen=99"
 runtick; eq "review_pending：WARM（退出码 3）" "3" "$rc"; starts "WARM 原因" "WARM 等代审查修复（T-001）" "$out_line"
+setcur 3700 review_pending "report_seen=99"
+runtick; eq "review_pending 超过 60 分钟：不再保温（退出码 0）" "0" "$rc"; starts "NOOP 原因" "NOOP 等代审查修复，已过保温窗口（T-001）" "$out_line"
 
 # ---- 空闲：前 2 次 WARM，之后 NOOP ----
 rm -f .claude/auto/current

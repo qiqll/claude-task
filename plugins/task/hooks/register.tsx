@@ -1232,7 +1232,9 @@ export const register: Register = (on, options) => {
    * person typed and a failed call all pass through untouched.
    */
   on('prompt.submit', async ($, e, next) => {
-    if (!isHeartbeatPrompt(e.origin, e.text)) return next(e)
+    // Queued behind a running turn: judged now it would be stale by the time it runs, and tick.sh
+    // may rewrite current while the dispatcher writes it. Let it through to be judged in its own turn.
+    if (!isHeartbeatPrompt(e.origin, e.text) || e.turnId) return next(e)
     const now = await $.clock.now()
     const root = await heartbeatRoot($, now).catch(() => null)
     if (!root) return next(e)
@@ -1241,7 +1243,7 @@ export const register: Register = (on, options) => {
       timeoutMs: TICK_TIMEOUT_MS,
     }).catch(() => null)
     if (!tick) return next(e)
-    switch (heartbeatGate(tick.exitCode)) {
+    switch (heartbeatGate(tick.exitCode, tick.stdout)) {
       case 'drop':
         return { drop: heartbeatQuiet(tick.stdout) }
       case 'warm':

@@ -5,7 +5,7 @@ import { HEARTBEAT_WARM_PROMPT, heartbeatActPrompt } from './data'
 const ROOT = '/proj'
 const HEARTBEAT =
   `task 心跳：运行 cd '${ROOT}' && bash '/plugins/task/skills/loop/tick.sh'。` +
-  '输出以 NOOP 开头 → 只回复「·」，不做别的；否则用 Skill 工具调用 task:loop，参数是「tick 」加上 tick.sh 的整行输出。'
+  '输出以 NOOP 或 WARM 开头 → 只回复「·」，不做别的；否则用 Skill 工具调用 task:loop，参数是「tick 」加上 tick.sh 的整行输出。'
 
 const DISPATCHER = `${ROOT}/.claude/auto/dispatcher`
 
@@ -74,5 +74,17 @@ test("a session that is not the loop's dispatcher leaves the heartbeat alone", a
   const tick: Tick = { exitCode: 0, stdout: 'NOOP 空闲\n', runs: 0 }
   mock(on, tick, 'another-session')
   expect(await $.prompt.submit(heartbeat)).toEqual({ text: HEARTBEAT })
+  expect(tick.runs).toBe(0)
+})
+
+test('a script that died with exit 1 and printed nothing lets the heartbeat through', async ($, on) => {
+  mock(on, { exitCode: 1, stdout: '', runs: 0 })
+  expect(await $.prompt.submit(heartbeat)).toEqual({ text: HEARTBEAT })
+})
+
+test('a heartbeat queued behind a running turn is not judged until its own turn', async ($, on) => {
+  const tick: Tick = { exitCode: 0, stdout: 'NOOP 空闲\n', runs: 0 }
+  mock(on, tick)
+  expect(await $.prompt.submit({ ...heartbeat, turnId: 't-running' })).toEqual({ text: HEARTBEAT })
   expect(tick.runs).toBe(0)
 })

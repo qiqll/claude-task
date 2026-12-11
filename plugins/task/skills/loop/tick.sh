@@ -81,7 +81,10 @@ if [[ -f "$cur" ]]; then
     noop "刚派发，等 output（${task}）"
   fi
   [[ "$started" =~ ^[0-9]+$ ]] && (( now - started >= hard )) && act timeout "$task"
-  [[ "$phase" == review_pending ]] && warm "等代审查修复（${task}）"
+  if [[ "$phase" == review_pending ]]; then
+    [[ "$started" =~ ^[0-9]+$ ]] && (( now - started < 3600 )) && warm "等代审查修复（${task}）"
+    noop "等代审查修复，已过保温窗口（${task}）"
+  fi
 
   wp="$(bash "$SK/worker_progress.sh" "$cur" 2>&1)"; rc=$?
   case $rc in

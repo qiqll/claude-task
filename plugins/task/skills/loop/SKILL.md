@@ -47,10 +47,10 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
    - `git status --porcelain .claude/backlog.md .claude/dev-plan.md .claude/dev-progress.md` 为空。不为空说明需求方正在手改 → 提示「请先提交或撤销你对 backlog/dev-plan 的修改（我不会替你提交草稿）」，结束。
 2. **恢复现场**（必须在任何 commit 之前）：current 不存在、且 backlog 里没有 `进行中` → 跳过；否则 Read `$SK/RECOVERY.md` 按 §1 处理。
 3. **补齐基础设施**：`.claude/inbox/.merged`、`.claude/auto` 都在，`git check-ignore -q .claude/inbox/x && git check-ignore -q .claude/auto/x` 成立，backlog 有「待决策」章节 → 跳过；否则按 RECOVERY §2 补（单独 commit）。
-4. 删除 `STOP`。写 `.claude/auto/session`：`run_started=now max=<默认10> hours=<默认8> done=0 noprog=<沿用旧 session 的值，无则 0>`。`run.log` 追加 `<时间> | START | max=… hours=…`。
-5. **心跳**：CronList 查本项目的心跳（prompt 含 `<项目根>`）：prompt 里的 tick.sh 路径正是当前 `$SK` 的绝对路径 → 跳过；路径不同（插件升级后旧版本目录）或是旧版的 `/task:loop tick` → 先 CronDelete。没有则 CronCreate `cron: "*/4 * * * *"`、`recurring: true`（会话级，7 天自动过期），prompt 用绝对路径填好：
+4. 删除 `STOP`。写 `.claude/auto/session`：`run_started=now max=<默认10> hours=<默认8> done=0 noprog=<沿用旧 session 的值，无则 0>`。`run.log` 追加 `<时间> | START | max=… hours=…`。删掉 `.claude/auto/idle-since` 和 `idle-warm-n`（上一轮的空闲计时，留着会让新循环一启动就被判空闲超时）。
+5. **心跳**：CronList 查本项目的心跳（prompt 含 `<项目根>`）：prompt 里的 tick.sh 路径正是当前 `$SK` 的绝对路径、且 cron 是 `*/4 * * * *` → 跳过；路径不同（插件升级后旧版本目录）、cron 是旧的 `7,27,47 * * * *`、或是旧版的 `/task:loop tick` → 先 CronDelete。没有则 CronCreate `cron: "*/4 * * * *"`、`recurring: true`（会话级，7 天自动过期），prompt 用绝对路径填好：
    ```
-   task 心跳：运行 cd '<项目根>' && bash '<$SK 的绝对路径>/tick.sh'。输出以 NOOP 开头 → 只回复「·」，不做别的；否则用 Skill 工具调用 task:loop，参数是「tick 」加上 tick.sh 的整行输出。
+   task 心跳：运行 cd '<项目根>' && bash '<$SK 的绝对路径>/tick.sh'。输出以 NOOP 或 WARM 开头 → 只回复「·」，不做别的；否则用 Skill 工具调用 task:loop，参数是「tick 」加上 tick.sh 的整行输出。
    ```
    插件的 `prompt.submit` 钩子会在这条 prompt 进模型前先跑 `tick.sh`：`NOOP` 直接把 prompt 丢掉（这一轮不产生任何模型请求，也不进对话），`WARM` 换成一句话让你只回「·」（保温缓存），只有 `ACT` 会叫醒你，且输出的整行已经写进 prompt，不必再跑一次脚本。4 分钟一次不贵：被拦掉的心跳是纯 shell。
 6. 告诉需求方：**循环运行期间本工作区归循环独占**——不要在这个 worktree 里手工 commit / 切分支；要并行干活请用别的 worktree。再跑 `bash $SK/worker_progress.sh --limits`：输出带 `bad=` 时补一句「backlog 的 <键> 写法不认（须为 1–1440 的分钟整数），已按缺省（watchdogGrace 40 / workerTimeout 180 分钟）执行」。然后进入 B。
@@ -144,7 +144,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 
 ## 心跳（`/task:loop tick <tick.sh 输出>`）
 
-心跳由插件的 `prompt.submit` 钩子先跑 `tick.sh`：`NOOP` 直接丢掉（不会走到这里），`WARM` 换成一句「只回「·」」的短提示（也不要加载本技能），走到这里说明它输出了 `ACT <原因>`，整行已经写进 prompt（没带就自己跑一次 `bash $SK/tick.sh`，`NOOP` 就只回一行）。参数只有 `tick` 说明是旧版心跳：先按 A5 把它换成新心跳。
+心跳由插件的 `prompt.submit` 钩子先跑 `tick.sh`：`NOOP` 直接丢掉（不会走到这里），`WARM` 换成一句「只回「·」」的短提示（也不要加载本技能），走到这里说明它输出了 `ACT <原因>`，整行已经写进 prompt（没带就自己跑一次 `bash $SK/tick.sh`，`NOOP` / `WARM` 就只回「·」）。插件钩子不可用时（如非 CLI 环境）心跳 prompt 由你自己跑 tick.sh，`WARM` 同 `NOOP`，只回「·」，不要加载本技能。参数只有 `tick` 说明是旧版心跳：先按 A5 把它换成新心跳。
 
 | ACT 原因 | 你做 |
 |---------|------|
@@ -156,7 +156,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 | `watchdog` / `watchdog-stop` / `watchdog-error` | Read `$SK/WATCHDOG.md` 照做 |
 | `inbox`（有新投递） / `pool`（池自上次空闲后有变化） | 进 B |
 | `verify`（今天还没做待验证到期检查） | 按 VERIFY §3 做，写 `verify-checked`，然后静默（检查改了池的，下次心跳会以 `pool` 唤醒你） |
-| `stop`（空闲超过 `idleStop`，缺省 2 小时） | 转 E 停机，原因写 `空闲超时`；在简报里告诉需求方「空闲太久已自动停机，要接着跑就再喊我」 |
+| `stop`（空闲超过 `idleStop`，缺省 2 小时） | 先重跑一次 `bash $SK/tick.sh` 复核：不再是 `ACT stop`（期间来了投递、派了任务）就按新输出处理；需求方在本次空闲期间跟你说过话 → 跑 `tick.sh --mark-idle` 重新计时、不停机；否则转 E 停机，原因写 `空闲超时`，简报里告诉需求方「空闲太久已自动停机，要接着跑就再喊我」 |
 
 无事发生时只输出一行。
 
@@ -168,7 +168,7 @@ argument-hint: "[max=N 最多任务数，默认 10] [hours=N 最长时长，默�
 - 代审查的 code-reviewer 完成通知（`phase=review_pending`，worker 还没收到发现）→ 按 OUTCOMES §1 `GATE_PENDING_REVIEW` 把发现 SendMessage 给 worker。
 - 心跳 prompt → 按它带的 tick.sh 输出走「心跳」一节。
 - 需求方说话 → 按「需求方在会话里说话时」。
-- 其他 / 判断不了 → 跑 `bash $SK/tick.sh`：`ACT` 按「心跳」一节，`NOOP` 只回一行当前状态。
+- 其他 / 判断不了 → 跑 `bash $SK/tick.sh`：`ACT` 按「心跳」一节，`NOOP` / `WARM` 只回一行当前状态。
 
 ## 通知需求方
 

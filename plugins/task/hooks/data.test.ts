@@ -602,11 +602,19 @@ describe('heartbeat gate', () => {
   })
 
   test('tick.sh exit codes: 0 drops, 3 warms, 1 acts, anything else passes', () => {
-    expect(heartbeatGate(0)).toBe('drop')
-    expect(heartbeatGate(3)).toBe('warm')
-    expect(heartbeatGate(1)).toBe('act')
-    expect(heartbeatGate(2)).toBe('pass')
-    expect(heartbeatGate(127)).toBe('pass')
+    expect(heartbeatGate(0, 'NOOP 空闲\n')).toBe('drop')
+    expect(heartbeatGate(3, 'WARM 空闲（1/2）\n')).toBe('warm')
+    expect(heartbeatGate(1, 'ACT report T-1\n')).toBe('act')
+    expect(heartbeatGate(2, '用法: tick.sh\n')).toBe('pass')
+    expect(heartbeatGate(127, '')).toBe('pass')
+  })
+
+  test('a code whose line does not match passes: a script that died half way never drops or acts', () => {
+    expect(heartbeatGate(1, '')).toBe('pass')
+    expect(heartbeatGate(1, 'line 12: x: unbound variable\n')).toBe('pass')
+    expect(heartbeatGate(0, '')).toBe('pass')
+    expect(heartbeatGate(0, 'OK\n')).toBe('pass')
+    expect(heartbeatGate(3, 'NOOP 空闲\n')).toBe('pass')
   })
 
   test('a dropped heartbeat shows its reason behind one dot; a bare NOOP shows the dot alone', () => {
