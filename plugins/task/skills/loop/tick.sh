@@ -1,29 +1,52 @@
 #!/usr/bin/env bash
 # 心跳预判：把 /task:loop 心跳里能机器判定的部分做掉，只有真要调度员动手时才让它加载 loop 技能。
-# 心跳每 20 分钟一次，大多数时候无事可做（worker 在跑且正常、或池空等投递）；整篇 SKILL.md 每次重进上下文太贵。
+# 心跳每 4 分钟一次，插件的 prompt.submit 钩子先跑本脚本：NOOP 直接把 prompt 丢掉（不进模型，零成本），
+# WARM 换成一句话让模型只回「·」（缓存热着），ACT 才叫醒调度员并带上本脚本的输出。
 #   用法：tick.sh            （在项目根执行）
-#         tick.sh --mark-idle（调度员进入「D. 空闲」时调用：记下此刻 backlog / dev-plan 的指纹，没变就不再唤醒它）
-#   输出一行：NOOP <原因> | ACT <原因> [细节]
+#         tick.sh --mark-idle（调度员进入「D. 空闲」时调用：记下此刻 backlog / dev-plan 的指纹与空闲起点，没变就不再唤醒它）
+#   输出一行：NOOP <原因> | WARM <原因> | ACT <原因> [细节]
 #     ACT 的原因：resume（phase=accepting/accepted 被打断） report（worker 报告已产出） timeout（开工 ≥ workerTimeout，缺省 3 小时）
 #                 watchdog（IDLE/SPIN，未催促过） watchdog-stop（催促后 ≥ watchdogGrace，缺省 40 分钟，仍停滞） watchdog-error（检测失败，未记过）
 #                 phase（current 的 phase 不认识）；report 只认 report_seen 行数之后的新报告 inbox（有新投递） pool（backlog / dev-plan 自上次空闲后有变化）
 #                 verify（今天还没做待验证到期检查） dispatch（phase=running 却没有 output 行、开工已过 10 分钟：派发可能没完成）
-#   退出码：0=NOOP  1=ACT  2=用法错误
+#                 stop（空闲超过 idleStop 分钟：停机，省掉继续挂机的成本）
+#     WARM 的原因：worker（worker 在跑且看门狗判正常，开工 60 分钟内——报告随时会到，保温比冷启动便宜）
+#                 idle（刚闲下来，前 2 次心跳保温，需求方或投递随时可能来）
+#   退出码：0=NOOP  3=WARM  1=ACT  2=用法错误
 #   两个时限读 backlog 头部的 `**workerTimeout：** <分钟>` / `**watchdogGrace：** <分钟>`（worker_progress.sh --limits 解析，非法值回落缺省）。
-#   唯一的写操作：worker_progress.sh 恢复 OK 时删掉 current 的 nudged / watch_ok 行（规则「恢复 OK 时删掉，下次停滞重新计数」）。
+#   空闲停机读 `**idleStop：** <分钟>`（缺省 120，0 = 不自动停；写法认不出也回落缺省）。
+#   写操作：worker_progress.sh 恢复 OK 时删掉 current 的 nudged / watch_ok 行（规则「恢复 OK 时删掉，下次停滞重新计数」）；
+#          WARM idle 时把计数写进 idle-warm-n，--mark-idle 时清零。
 # 兼容 macOS bash 3.2 + BSD 工具，也兼容 GNU。
 set -uo pipefail
 
 SK="$(cd "$(dirname "$0")" && pwd)"
 A=.claude/auto
 noop() { echo "NOOP $*"; exit 0; }
+warm() { echo "WARM $*"; exit 3; }
 act() { echo "ACT $*"; exit 1; }
 # 指纹含 git status：脏着进空闲、之后原样提交的，提交后指纹也会变
 sig() { { cat .claude/backlog.md .claude/dev-plan.md; git status --porcelain -- .claude/backlog.md .claude/dev-plan.md; } 2>/dev/null | cksum | tr -s ' ' | cut -d' ' -f1-2; }
 
+# 空闲多久自动停机：backlog 头部 `**idleStop：** <分钟>`（缺省 120，0 = 不自动停）。
+# 口径同 worker_progress.sh --limits：只看第一条 --- 之前的头部、同一个键取第一行、键与单位不分大小写、
+# 全角半角冒号都认、全角空格按半角；0–1440 的整数，其他写法回落缺省。
+idle_stop_min() {
+  local head line v re='^([0-9]{1,4})[[:space:]]*(分钟|minutes|minute|mins|min|m)?[[:space:]]*((（|\().*)?$'
+  head="$(sed -n '1,/^---[[:space:]]*$/p' .claude/backlog.md 2>/dev/null)"
+  line="$(printf '%s\n' "$head" | grep -iE -m1 '^\*\*idleStop(\*\*)?[[:space:]]*(：|:)')"
+  [[ -n "$line" ]] || { echo 120; return 0; }
+  line="${line//　/ }"
+  v="$(printf '%s' "$line" | sed -E 's/^\*\*[A-Za-z]+(\*\*)?[[:space:]]*(：|:)[[:space:]]*(\*\*)?[[:space:]]*//; s/[[:space:]]+$//' | tr 'A-Z' 'a-z')"
+  if [[ "$v" =~ $re ]] && (( 10#${BASH_REMATCH[1]} <= 1440 )); then echo $(( 10#${BASH_REMATCH[1]} )); else echo 120; fi
+}
+
 if [[ "${1:-}" == "--mark-idle" ]]; then
   [[ -d "$A" ]] || { echo "用法: 在项目根执行（缺 ${A}）" >&2; exit 2; }
-  sig > "$A/idle-sig"; echo "OK"; exit 0
+  sig > "$A/idle-sig"
+  date +%s > "$A/idle-since"
+  echo 0 > "$A/idle-warm-n"
+  echo "OK"; exit 0
 fi
 [[ -z "${1:-}" ]] || { echo "用法: $0 [--mark-idle]" >&2; exit 2; }
 
@@ -58,7 +81,7 @@ if [[ -f "$cur" ]]; then
     noop "刚派发，等 output（${task}）"
   fi
   [[ "$started" =~ ^[0-9]+$ ]] && (( now - started >= hard )) && act timeout "$task"
-  [[ "$phase" == review_pending ]] && noop "等代审查修复（${task}）"
+  [[ "$phase" == review_pending ]] && warm "等代审查修复（${task}）"
 
   wp="$(bash "$SK/worker_progress.sh" "$cur" 2>&1)"; rc=$?
   case $rc in
@@ -66,7 +89,9 @@ if [[ -f "$cur" ]]; then
       if grep -qE '^(nudged|watch_ok)=' "$cur"; then
         tmp="$cur.tick.$$"; grep -vE '^(nudged|watch_ok)=' "$cur" > "$tmp" && mv "$tmp" "$cur"
       fi
-      noop "worker 正常（$task ${wp}）" ;;
+      # 报告随时会到：开工 60 分钟内保温（一次冷启动比这期间的保温贵）；再长就不划算，交给完成通知自己付那一次
+      [[ "$started" =~ ^[0-9]+$ ]] && (( now - started < 3600 )) && warm "worker 正常（$task ${wp}）"
+      noop "worker 正常，已过保温窗口（$task ${wp}）" ;;
     1)
       watch_ok="$(field watch_ok)"; nudged="$(field nudged)"
       [[ "$watch_ok" =~ ^[0-9]+$ ]] && (( now - watch_ok < 3600 )) && noop "长步骤已判正常（$task ${wp}）"
@@ -85,4 +110,16 @@ for f in .claude/inbox/*.md; do [[ -f "$f" ]] && n=$((n + 1)); done  # glob 不�
 (( n > 0 )) && act inbox "$n"
 [[ -f "$A/idle-sig" && "$(cat "$A/idle-sig")" == "$(sig)" ]] || act pool
 [[ "$(cat "$A/verify-checked" 2>/dev/null)" == "$(date +%F)" ]] || act verify
+# 空闲：超过 idleStop 分钟没动静就停机（一直挂着只是替没人要的投递付保底成本），
+# 刚闲下来的前 2 次心跳保温（需求方通常就在这几分钟里追加一句）
+since="$(cat "$A/idle-since" 2>/dev/null)"; [[ "$since" =~ ^[0-9]+$ ]] || since=0
+stop_min="$(idle_stop_min)"
+if (( stop_min > 0 && since > 0 && now - since >= stop_min * 60 )); then
+  act stop "空闲 $(( (now - since) / 60 )) 分钟"
+fi
+wn="$(cat "$A/idle-warm-n" 2>/dev/null)"; [[ "$wn" =~ ^[0-9]+$ ]] || wn=0
+if (( wn < 2 )); then
+  echo $(( wn + 1 )) > "$A/idle-warm-n"
+  warm "空闲（$(( wn + 1 ))/2）"
+fi
 noop 空闲

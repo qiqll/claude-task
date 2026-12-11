@@ -14,6 +14,11 @@ import {
   dispatcherForbidden,
   dispatcherWaiting,
   duration,
+  heartbeatActPrompt,
+  heartbeatGate,
+  heartbeatQuiet,
+  isHeartbeatPrompt,
+  HEARTBEAT_WARM_PROMPT,
   isOpenHumanBlock,
   loopStatusOf,
   workerTimeoutMsOf,
@@ -38,6 +43,8 @@ const PANE = 'task-dash'
 const REFRESH_MS = 5000
 const READ_TIMEOUT_MS = 4000
 const ROOT_CACHE_MS = 30_000
+/** tick.sh is a few file reads and one git status; past this it is stuck, and the heartbeat goes through. */
+const TICK_TIMEOUT_MS = 15_000
 const MAX_AGENTS = 20
 /** Below this the terminal cannot dock a pane beside the transcript. */
 const DOCK_MIN_COLUMNS = 110
@@ -1123,6 +1130,14 @@ let pluginOptions: PluginOptions = {}
 let clearPending = false
 let clearing = false
 
+/** The project root when this session is the loop's recorded dispatcher; the heartbeat gate needs nothing more. */
+async function heartbeatRoot($: EngineInterface, now: number): Promise<string | null> {
+  const root = await findRoot($, now)
+  if (!root) return null
+  const [dispatcher, id] = await Promise.all([readText($, `${root}/.claude/auto/dispatcher`), $.session.id()])
+  return dispatcher?.trim() && dispatcher.trim() === id ? root : null
+}
+
 /** The pool as it reads now, and whether this session is the loop's recorded dispatcher; null without a pool. */
 async function dispatcherState($: EngineInterface, now: number): Promise<{ snap: Snapshot; isDispatcher: boolean } | null> {
   const root = await findRoot($, now)
@@ -1207,6 +1222,36 @@ export const register: Register = (on, options) => {
     await $.ui.open({ id: PANE, title: L.title, focus: true })
     return { text: canDock ? L.openedDock : L.openedInline }
   })
+
+  /**
+   * Heartbeat gate: the loop's cron prompt is answered by tick.sh before any
+   * model request. NOOP is dropped, so an idle heartbeat costs nothing and adds
+   * nothing to the conversation; WARM is answered with one word, which refreshes
+   * the prompt cache at a read instead of rewriting it; ACT wakes the dispatcher
+   * with tick.sh's line already in the prompt. Another session, a prompt the
+   * person typed and a failed call all pass through untouched.
+   */
+  on('prompt.submit', async ($, e, next) => {
+    if (!isHeartbeatPrompt(e.origin, e.text)) return next(e)
+    const now = await $.clock.now()
+    const root = await heartbeatRoot($, now).catch(() => null)
+    if (!root) return next(e)
+    const tick = await $.process.run(['bash', `${$.plugin.root}/skills/loop/tick.sh`], {
+      cwd: root,
+      timeoutMs: TICK_TIMEOUT_MS,
+    }).catch(() => null)
+    if (!tick) return next(e)
+    switch (heartbeatGate(tick.exitCode)) {
+      case 'drop':
+        return { drop: heartbeatQuiet(tick.stdout) }
+      case 'warm':
+        return next({ ...e, text: HEARTBEAT_WARM_PROMPT })
+      case 'act':
+        return next({ ...e, text: heartbeatActPrompt(tick.stdout.split('\n', 1)[0].trim()) })
+      default:
+        return next(e)
+    }
+  }).catch(($, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
     ensureTicking($)

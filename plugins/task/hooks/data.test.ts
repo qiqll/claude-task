@@ -10,6 +10,11 @@ import {
   cellWidth,
   dispatcherForbidden,
   duration,
+  heartbeatActPrompt,
+  heartbeatGate,
+  heartbeatQuiet,
+  isHeartbeatPrompt,
+  HEARTBEAT_WARM_PROMPT,
   isOpenHumanBlock,
   loopAgentModel,
   loopStatusOf,
@@ -580,4 +585,45 @@ test('separators inside a backtick span stay in the clause: a command with ; or 
 
 test('a note with an odd number of backticks protects nothing: a stray one cannot pair with a later span and swallow clauses', () => {
   expect(noteClauses('验收：跑 `make t` 全过；怎么验：跑 `x，y 看结果；默认通过：否；打回：`foo` 报错')).toContain('默认通过：否')
+})
+
+describe('heartbeat gate', () => {
+  test('only a scheduled prompt carrying the heartbeat words is gated', () => {
+    const text = "task 心跳：运行 cd '/proj' && bash '/p/tick.sh'。"
+    expect(isHeartbeatPrompt({ kind: 'scheduled-trigger' }, text)).toBe(true)
+    expect(isHeartbeatPrompt({ kind: 'scheduled-trigger' }, `  ${text}`)).toBe(true)
+    expect(isHeartbeatPrompt({ kind: 'composer' }, text)).toBe(false)
+    expect(isHeartbeatPrompt({ kind: 'task-notification' }, text)).toBe(false)
+    expect(isHeartbeatPrompt(undefined, text)).toBe(false)
+    // Another scheduled job in the same session is not a heartbeat.
+    expect(isHeartbeatPrompt({ kind: 'scheduled-trigger' }, '/task:loop tick')).toBe(false)
+    // The two prompts the gate writes itself never count as heartbeats.
+    expect(isHeartbeatPrompt({ kind: 'scheduled-trigger' }, HEARTBEAT_WARM_PROMPT)).toBe(false)
+  })
+
+  test('tick.sh exit codes: 0 drops, 3 warms, 1 acts, anything else passes', () => {
+    expect(heartbeatGate(0)).toBe('drop')
+    expect(heartbeatGate(3)).toBe('warm')
+    expect(heartbeatGate(1)).toBe('act')
+    expect(heartbeatGate(2)).toBe('pass')
+    expect(heartbeatGate(127)).toBe('pass')
+  })
+
+  test('a dropped heartbeat shows its reason behind one dot; a bare NOOP shows the dot alone', () => {
+    expect(heartbeatQuiet('NOOP 空闲\n')).toBe('· 空闲')
+    expect(heartbeatQuiet('NOOP worker 正常（T-1 OK out=2m tree=1m）')).toBe('· worker 正常（T-1 OK out=2m tree=1m）')
+    expect(heartbeatQuiet('NOOP')).toBe('·')
+    expect(heartbeatQuiet('')).toBe('·')
+  })
+
+  test("the ACT prompt carries tick.sh's line so the dispatcher need not run it again", () => {
+    expect(heartbeatActPrompt('ACT report T-071')).toBe(
+      'task 心跳：tick.sh 已由插件运行，输出为「ACT report T-071」。用 Skill 工具调用 task:loop，参数是「tick ACT report T-071」。',
+    )
+  })
+
+  test('the WARM prompt asks for one word and no tools', () => {
+    expect(HEARTBEAT_WARM_PROMPT).toContain('只回复「·」')
+    expect(HEARTBEAT_WARM_PROMPT).toContain('不要调用任何工具')
+  })
 })

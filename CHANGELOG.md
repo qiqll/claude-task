@@ -2,6 +2,12 @@
 
 All notable changes to the `task` plugin. Versions follow [semver](https://semver.org/); the version in `plugins/task/.claude-plugin/plugin.json` is what Claude Code uses to detect updates.
 
+## Unreleased
+
+- Heartbeats cost nothing while nothing happens. The plugin now answers the loop's cron prompt before it reaches the model: a `prompt.submit` hook runs `tick.sh` (in the dispatcher's session only, and only for a prompt the scheduler raised with the heartbeat's words). `NOOP` drops the prompt — no model request, nothing added to the conversation; `ACT` passes it on with tick.sh's line already in it, so the dispatcher no longer runs the script itself. A tick.sh that fails, times out (15 s) or exits with anything else lets the heartbeat through as before. In a 40-hour field session all 117 judged heartbeats were `NOOP`, and each had been a cold cache write of the whole dispatcher context (~92–132K tokens): $56 of $192.
+- The heartbeat beats every 4 minutes instead of at :07/:27/:47, under the 5-minute prompt-cache lifetime. `tick.sh` gets a third answer, `WARM` (exit 3): while a worker runs and is healthy, for its first 60 minutes, while a worker fixes review findings, and for the first two beats after the loop goes idle, the prompt is replaced with one asking for a single `·` and no tools, which refreshes the cache at a read instead of letting the next real event rewrite it. Past that the beat is dropped. The watchdog and both limits now act within 4 minutes, not 20.
+- Idle stop: after `**idleStop：** <minutes>` idle (backlog header, default 120, `0` turns it off, 0–1440, anything else reads as the default) `tick.sh` answers `ACT stop` and the dispatcher stops the loop and removes the heartbeat. `--mark-idle` now also records when idling began (`.claude/auto/idle-since`) and resets the warm count (`idle-warm-n`). The `/task:init` backlog template has the line.
+
 ## 0.4.3 — 2026-12-10
 
 - Fixes a 0.4.2 regression found in review: a stray backtick in a note paired with a later one and hid the clauses between, so a frozen task definition could miss `外部验证：` or `默认通过：否` and auto acceptance could close a task meant for a person. A note with an odd number of backticks is no longer protected at all; the frozen definition also finds `默认通过：否` and `外部验证：` anywhere in the note as a fallback; `verify_split.sh` drops an unpaired backtick from `怎么验` instead of writing it into the backlog.
