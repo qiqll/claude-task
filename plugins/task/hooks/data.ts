@@ -846,6 +846,30 @@ export function clearDigest(snap: Snapshot, tokens: number, now: number, { resum
   return lines.join('\n')
 }
 
+// ---------------------------------------------------------------- dispatcher claim
+
+/**
+ * What `/task:loop` in this session does to the recorded dispatcher: `claim` it
+ * now, or leave it and mark this session `pending` until its own START lands.
+ * Another session's loop that still runs or waits keeps its dispatcher: a
+ * `/task:loop` typed elsewhere may yet fail its checks (main branch, a dirty
+ * pool), and taking the record early would strip the running loop of its
+ * heartbeat gate, write guard and auto clear. `tick` / `resume-after-clear`
+ * are only ever the loop's own, and claim.
+ */
+export function dispatcherClaim(o: { owner: string | undefined; me: string; args: string; loop: LoopStatus }): 'claim' | 'pending' | 'none' {
+  const owner = o.owner?.trim()
+  if (owner === o.me) return 'none'
+  if (!owner || /^\s*(tick|resume-after-clear)\b/.test(o.args)) return 'claim'
+  return o.loop === 'running' || o.loop === 'waiting' ? 'pending' : 'claim'
+}
+
+/** Whether a pending claim made at `since` (ms) is due: run.log has a START at or after it. */
+export function pendingClaimDue(events: LogEvent[], since: number): boolean {
+  const floor = Math.floor(since / 1000) * 1000
+  return events.some(e => e.subject === 'START' && e.at >= floor)
+}
+
 // ---------------------------------------------------------------- heartbeat gate
 
 /** How the loop's cron prompt starts; a scheduled prompt without it is not a heartbeat. */

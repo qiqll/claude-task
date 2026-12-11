@@ -11,8 +11,10 @@ import {
   clearInstructions,
   cellWidth,
   clauseAcceptance,
+  dispatcherClaim,
   dispatcherForbidden,
   dispatcherWaiting,
+  pendingClaimDue,
   duration,
   heartbeatGate,
   heartbeatQuiet,
@@ -996,12 +998,40 @@ const RUN_LOG_TAIL = 65_536
 
 /** A `/task:loop` turn or Skill call (start, resume or tick) names this session the dispatcher, so other sessions go unguarded. */
 async function claimDispatcher($: EngineInterface, text: string) {
-  if (!/^\s*\/task:loop(\s|$)/.test(text)) return
-  const root = await findRoot($, await $.clock.now())
+  const m = /^\s*\/task:loop(?:\s+(.*))?$/s.exec(text)
+  if (!m) return
+  const now = await $.clock.now()
+  const root = await findRoot($, now)
   // No `.claude/auto` yet is the normal first run (it is gitignored, so a fresh clone lacks it): write creates it.
   if (!root) return
-  const id = await $.session.id()
-  if ((await readText($, `${root}/.claude/auto/dispatcher`))?.trim() !== id) await $.fs.write(`${root}/.claude/auto/dispatcher`, `${id}\n`)
+  const base = `${root}/.claude/auto`
+  const [id, owner, files] = await Promise.all([$.session.id(), readText($, `${base}/dispatcher`), readPool($, root)])
+  const loop = buildSnapshot(root, files, now).loop
+  switch (dispatcherClaim({ owner, me: id, args: m[1] ?? '', loop })) {
+    case 'claim':
+      await $.fs.write(`${base}/dispatcher`, `${id}\n`)
+      return
+    case 'pending':
+      await $.fs.write(`${base}/dispatcher-pending`, `${id} ${now}\n`)
+      return
+  }
+}
+
+/** A pending claim of this session becomes the record once its own `/task:loop` wrote a START. */
+async function promotePendingClaim($: EngineInterface) {
+  const now = await $.clock.now()
+  const root = await findRoot($, now)
+  if (!root) return
+  const base = `${root}/.claude/auto`
+  const pending = (await readText($, `${base}/dispatcher-pending`))?.trim().split(/\s+/)
+  if (!pending?.[0]) return
+  const [id, runLog] = await Promise.all([$.session.id(), readText($, `${base}/run.log`)])
+  if (pending[0] !== id) return
+  const since = Number(pending[1])
+  if (!Number.isFinite(since)) return
+  if (pendingClaimDue(parseRunLog(runLog), since)) await $.fs.write(`${base}/dispatcher`, `${id}\n`)
+  // Due or not, one turn decides it: a /task:loop that did not write its START by the end of its turn failed its checks.
+  await $.fs.write(`${base}/dispatcher-pending`, '')
 }
 
 /**
@@ -1259,6 +1289,7 @@ export const register: Register = (on, options) => {
   on('turn.complete', async ($, e, next) => {
     // Cleared before the answer settles: the next prompt starts its own turn.
     await turnEnded($, e.turnId, e.agentId).catch(() => undefined)
+    if (!e.agentId) await promotePendingClaim($).catch(() => undefined)
     const ran = await next(e)
     if (!e.agentId) clearPending = true
     ensureTicking($)

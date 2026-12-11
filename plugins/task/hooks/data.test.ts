@@ -8,6 +8,7 @@ import {
   clauseAcceptance,
   clearDigest,
   cellWidth,
+  dispatcherClaim,
   dispatcherForbidden,
   duration,
   heartbeatGate,
@@ -21,6 +22,7 @@ import {
   parseKv,
   parseProgress,
   parseRunLog,
+  pendingClaimDue,
   parseSession,
   noteClauses,
   percent,
@@ -618,5 +620,28 @@ describe('heartbeat gate', () => {
     expect(heartbeatQuiet('NOOP worker 正常（T-1 OK out=2m tree=1m）')).toBe('· worker 正常（T-1 OK out=2m tree=1m）')
     expect(heartbeatQuiet('NOOP')).toBe('·')
     expect(heartbeatQuiet('')).toBe('·')
+  })
+})
+
+describe('dispatcher claim', () => {
+  test("a /task:loop typed in another session waits for its own START while the loop runs or waits", () => {
+    const base = { owner: 'a', me: 'b', args: '' }
+    expect(dispatcherClaim({ ...base, loop: 'running' })).toBe('pending')
+    expect(dispatcherClaim({ ...base, loop: 'waiting' })).toBe('pending')
+    for (const loop of ['idle', 'stopped', 'halted', 'stale', 'uninitialized'] as const) expect(dispatcherClaim({ ...base, loop })).toBe('claim')
+    expect(dispatcherClaim({ ...base, owner: undefined, loop: 'running' })).toBe('claim')
+    expect(dispatcherClaim({ ...base, owner: ' b\n', loop: 'running' })).toBe('none')
+    // The loop's own heartbeat and resume only ever reach its dispatcher.
+    expect(dispatcherClaim({ ...base, args: 'tick ACT report T-1', loop: 'running' })).toBe('claim')
+    expect(dispatcherClaim({ ...base, args: 'resume-after-clear', loop: 'waiting' })).toBe('claim')
+  })
+
+  test('a pending claim is due once run.log has a START at or after it, to the second', () => {
+    const at = new Date(2026, 11, 11, 18, 0, 30, 500).getTime()
+    const log = (t: string) => parseRunLog(`${t} | START | max=10 hours=8\n`)
+    expect(pendingClaimDue(log('2026-12-11 18:00:30'), at)).toBe(true)
+    expect(pendingClaimDue(log('2026-12-11 18:01:00'), at)).toBe(true)
+    expect(pendingClaimDue(log('2026-12-11 18:00:29'), at)).toBe(false)
+    expect(pendingClaimDue(parseRunLog('2026-12-11 18:05:00 | STOP | x\n'), at)).toBe(false)
   })
 })

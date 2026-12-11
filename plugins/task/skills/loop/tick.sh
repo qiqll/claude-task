@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 心跳预判：把 /task:loop 心跳里能机器判定的部分做掉，只有真要调度员动手时才让它加载 loop 技能。
-# 心跳每 4 分钟一次，插件的 prompt.submit 钩子先跑本脚本：NOOP 直接把 prompt 丢掉（不进模型，零成本），
-# WARM 换成一句话让模型只回「·」（缓存热着），ACT 才叫醒调度员并带上本脚本的输出。
+# 心跳每 4 分钟一次，插件的 prompt.submit 钩子先跑本脚本：NOOP 直接把 prompt 丢掉（不进模型，零成本）；
+# WARM / ACT 原样放行，结论经 .claude/auto/tick-hook 交给同一次心跳里调度员再跑的本脚本（WARM 只回「·」，缓存热着）。
 #   用法：tick.sh            （在项目根执行）
 #         tick.sh --mark-idle（调度员进入「D. 空闲」时调用：记下此刻 backlog / dev-plan 的指纹与空闲起点，没变就不再唤醒它）
 #   输出一行：NOOP <原因> | WARM <原因> | ACT <原因> [细节]
@@ -27,7 +27,10 @@ A=.claude/auto
 emit() {
   local rc="$1"; shift
   echo "$*"
-  [[ "${TASK_TICK_FROM_HOOK:-}" == 1 && -d "$A" ]] && printf '%s\n%s\n%s\n' "$now" "$rc" "$*" > "$A/tick-hook"
+  # 先写临时文件再 mv：同时读的一方要么拿到完整的三行，要么拿不到
+  if [[ "${TASK_TICK_FROM_HOOK:-}" == 1 && -d "$A" ]]; then
+    printf '%s\n%s\n%s\n' "$now" "$rc" "$*" > "$A/tick-hook.$$" && mv -f "$A/tick-hook.$$" "$A/tick-hook"
+  fi
   exit "$rc"
 }
 noop() { echo "NOOP $*"; exit 0; }
@@ -64,7 +67,9 @@ if [[ "${TASK_TICK_FROM_HOOK:-}" == 1 ]]; then
 elif [[ -f "$A/tick-hook" ]]; then
   { read -r at; read -r rc; IFS= read -r line; } < "$A/tick-hook"
   rm -f "$A/tick-hook"
-  if [[ "$at" =~ ^[0-9]+$ && "$rc" =~ ^[13]$ ]] && (( now - at <= 120 )); then echo "$line"; exit "$rc"; fi
+  if [[ "$at" =~ ^[0-9]+$ ]] && (( now - at <= 120 )) && [[ ( "$rc" == 1 && "$line" == "ACT "* ) || ( "$rc" == 3 && "$line" == "WARM "* ) ]]; then
+    echo "$line"; exit "$rc"
+  fi
 fi
 
 # 循环是否在跑：只看最后一条 START / STOP 行（与 VERIFY、qtask、面板同口径）

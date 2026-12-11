@@ -1062,6 +1062,42 @@ test('a typed /task:loop names its session the dispatcher: it reaches the turn e
   expect(files['/proj/.claude/auto/dispatcher']).toBe('me\n')
 })
 
+test("/task:loop typed in a second session leaves a running loop's dispatcher alone until its own START", async ($, on) => {
+  const files: Record<string, string> = { ...FILES, '/proj/.claude/auto/dispatcher': 'other\n' }
+  let now = new Date(2026, 10, 15, 12, 0, 0).getTime()
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('session.id', () => ({ value: 'me' }))
+  on('clock.now', () => ({ value: now }))
+  on('fs.exists', (_$, e) => ({ value: e.path in files }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', (_$, e) => (files[e.path] === undefined ? { deny: 'ENOENT' } : { value: files[e.path]! }))
+  on('fs.write', (_$, e) => {
+    files[e.path] = e.text
+    return { value: undefined }
+  })
+  on('process.run', () => ({ deny: 'not macOS' }))
+  on('env.get', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('command.run', () => ({ text: '' }))
+  on('turn.complete', () => ({ text: '' }))
+  on('clock.every', () => ({ value: { cancel: () => undefined } }))
+  const done = (turnId: string) => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId, reason: 'answer' as const })
+  // The fixture's loop runs (current present): the record stays, this session is only pending.
+  await $.command.run({ ...RUN, command: 'task:loop', args: '' })
+  expect(files['/proj/.claude/auto/dispatcher']).toBe('other\n')
+  expect(files['/proj/.claude/auto/dispatcher-pending']).toBe(`me ${now}\n`)
+  // Its turn ends without a START (it refused: main branch, dirty pool): the pending claim lapses.
+  await done('t1')
+  expect(files['/proj/.claude/auto/dispatcher']).toBe('other\n')
+  expect(files['/proj/.claude/auto/dispatcher-pending']).toBe('')
+  // Typed again, and this time the loop starts: the record moves at the end of that turn.
+  now += 60_000
+  await $.command.run({ ...RUN, command: 'task:loop', args: '' })
+  files['/proj/.claude/auto/run.log'] = `${files['/proj/.claude/auto/run.log'] ?? ''}2026-11-15 12:01:00 | START | max=10 hours=8\n`
+  await done('t2')
+  expect(files['/proj/.claude/auto/dispatcher']).toBe('me\n')
+})
+
 test('one nonce sends one worker: current comes first, a launch is recorded, a repeat or a same-message twin is blocked', async ($, on) => {
   let files: Record<string, string> = { ...FILES }
   const sent: string[] = []

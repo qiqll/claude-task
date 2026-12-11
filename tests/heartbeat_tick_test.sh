@@ -103,6 +103,15 @@ hook;    eq "钩子判 NOOP 不留结论" "NOOP 空闲" "$out_line"
 [[ -f .claude/auto/tick-hook ]] && { echo "FAIL NOOP 不该写 tick-hook"; fails=$((fails + 1)); } || echo "ok   NOOP 不写 tick-hook"
 printf '%s\n%s\n%s\n' "$((now - 600))" 1 "ACT report T-009" > .claude/auto/tick-hook
 runtick; eq "过期的钩子结论不用" "NOOP 空闲" "$out_line"
+printf '%s\n%s\n%s\n' "$now" 1 "ACT report T-009" > .claude/auto/tick-hook
+runtick; eq "新鲜的 ACT 结论原样取用" "ACT report T-009" "$out_line"; eq "退出码 1" "1" "$rc"
+printf '%s\n%s\n%s\n' "$now" 1 "WARM 空闲（1/2）" > .claude/auto/tick-hook
+runtick; eq "退出码与整行对不上：作废重判" "NOOP 空闲" "$out_line"
+printf '%s\n' "$now" > .claude/auto/tick-hook
+runtick; eq "残缺的结论文件：作废重判" "NOOP 空闲" "$out_line"
+printf '%s\n%s\n%s\n' "$now" 1 "ACT report T-009" > .claude/auto/tick-hook
+hook; eq "钩子调用不取旧结论、自己重判" "NOOP 空闲" "$out_line"
+[[ -f .claude/auto/tick-hook ]] && { echo "FAIL 钩子调用应清掉旧结论"; fails=$((fails + 1)); } || echo "ok   钩子调用清掉旧结论"
 
 echo
 if (( fails )); then echo "$fails 项失败"; exit 1; fi
