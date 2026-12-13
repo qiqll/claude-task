@@ -26,7 +26,7 @@ const PRIORITY_RANK: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 }
 const DAY_MS = 24 * 60 * 60 * 1000
 /** No current/run.log activity for this long while the loop claims to run → the dispatcher likely died. */
 export const STALE_MS = 3 * 60 * 60 * 1000
-/** Past a hard timeout above STALE_MS, how long the next heartbeat may take to act on it (beats every 20 minutes). */
+/** Past a hard timeout above STALE_MS, how long the next heartbeat may take to act on it (beats every 4 minutes). */
 const TIMEOUT_SLACK_MS = 30 * 60 * 1000
 
 /**
@@ -840,10 +840,70 @@ export function clearDigest(snap: Snapshot, tokens: number, now: number, { resum
   if (!resume) return lines.join('\n')
   lines.push(
     '',
-    '接下来收到任何消息（worker 完成通知、心跳、需求方说话）时：先用 Skill 工具调用 task:loop，参数 resume-after-clear，再按其中规则处理这条消息；本轮清理后调用一次即可。',
-    '心跳 prompt 自带的 tick.sh 判定照常执行：输出 NOOP 时只回「·」，不用加载技能。',
+    '心跳 prompt：照它说的跑 tick.sh，输出 NOOP / WARM 只回「·」，不加载技能；ACT 才按下一句处理。',
+    '其他消息（worker 完成通知、tick.sh 输出 ACT 的心跳、需求方说话）：先用 Skill 工具调用 task:loop，参数 resume-after-clear，再按其中规则处理这条消息；本轮清理后调用一次即可。',
   )
   return lines.join('\n')
+}
+
+// ---------------------------------------------------------------- dispatcher claim
+
+/**
+ * What `/task:loop` in this session does to the recorded dispatcher: `claim` it
+ * now, or leave it and mark this session `pending` until its own START lands.
+ * Another session's loop that still runs or waits keeps its dispatcher: a
+ * `/task:loop` typed elsewhere may yet fail its checks (main branch, a dirty
+ * pool), and taking the record early would strip the running loop of its
+ * heartbeat gate, write guard and auto clear. `tick` / `resume-after-clear`
+ * are only ever the loop's own, and claim.
+ */
+export function dispatcherClaim(o: { owner: string | undefined; me: string; args: string; loop: LoopStatus }): 'claim' | 'pending' | 'none' {
+  const owner = o.owner?.trim()
+  if (owner === o.me) return 'none'
+  if (!owner || /^\s*(tick|resume-after-clear)\b/.test(o.args)) return 'claim'
+  return o.loop === 'running' || o.loop === 'waiting' ? 'pending' : 'claim'
+}
+
+/** Whether a pending claim made at `since` (ms) is due: run.log has a START at or after it. */
+export function pendingClaimDue(events: LogEvent[], since: number): boolean {
+  const floor = Math.floor(since / 1000) * 1000
+  return events.some(e => e.subject === 'START' && e.at >= floor)
+}
+
+// ---------------------------------------------------------------- heartbeat gate
+
+/** How the loop's cron prompt starts; a scheduled prompt without it is not a heartbeat. */
+export const HEARTBEAT_PREFIX = 'task 心跳：'
+
+/** What the plugin does with a heartbeat prompt, from tick.sh's exit code. */
+export type HeartbeatGate = 'drop' | 'warm' | 'act' | 'pass'
+
+/**
+ * tick.sh's exit code and line → what the plugin does with the heartbeat prompt: `0`
+ * (NOOP) is dropped before a turn starts, so no model request is made and
+ * nothing is added to the conversation; `3` (WARM, the dispatcher answers one
+ * word and the prompt cache stays warm) and `1` (ACT) go on to the dispatcher.
+ * A code whose line does not match (a script that died half way prints nothing),
+ * any other code — a usage error, a script that is missing — passes the prompt
+ * through unchanged, so a broken gate costs money but never loses a heartbeat.
+ */
+export function heartbeatGate(exitCode: number, stdout: string): HeartbeatGate {
+  const line = stdout.split('\n', 1)[0] ?? ''
+  if (exitCode === 0 && /^NOOP\b/.test(line)) return 'drop'
+  if (exitCode === 3 && /^WARM\b/.test(line)) return 'warm'
+  if (exitCode === 1 && /^ACT \S/.test(line)) return 'act'
+  return 'pass'
+}
+
+/** Whether this submission is the loop's heartbeat: raised by the scheduler, carrying the heartbeat's words. */
+export function isHeartbeatPrompt(origin: { kind?: string } | undefined, text: string): boolean {
+  return origin?.kind === 'scheduled-trigger' && text.trimStart().startsWith(HEARTBEAT_PREFIX)
+}
+
+/** What shows where a dropped heartbeat would have run: its reason, short, behind one dot. */
+export function heartbeatQuiet(stdout: string): string {
+  const reason = (stdout.split('\n', 1)[0] ?? '').replace(/^\s*NOOP\s*/, '').replace(/\r$/, '').trim()
+  return reason ? `· ${reason}` : '·'
 }
 
 // ---------------------------------------------------------------- loop agent models

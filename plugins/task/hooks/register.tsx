@@ -11,9 +11,14 @@ import {
   clearInstructions,
   cellWidth,
   clauseAcceptance,
+  dispatcherClaim,
   dispatcherForbidden,
   dispatcherWaiting,
+  pendingClaimDue,
   duration,
+  heartbeatGate,
+  heartbeatQuiet,
+  isHeartbeatPrompt,
   isOpenHumanBlock,
   loopStatusOf,
   workerTimeoutMsOf,
@@ -38,6 +43,8 @@ const PANE = 'task-dash'
 const REFRESH_MS = 5000
 const READ_TIMEOUT_MS = 4000
 const ROOT_CACHE_MS = 30_000
+/** tick.sh is a few file reads and one git status; past this it is stuck, and the heartbeat goes through. */
+const TICK_TIMEOUT_MS = 15_000
 const MAX_AGENTS = 20
 /** Below this the terminal cannot dock a pane beside the transcript. */
 const DOCK_MIN_COLUMNS = 110
@@ -991,11 +998,40 @@ const RUN_LOG_TAIL = 65_536
 
 /** A `/task:loop` turn or Skill call (start, resume or tick) names this session the dispatcher, so other sessions go unguarded. */
 async function claimDispatcher($: EngineInterface, text: string) {
-  if (!/^\s*\/task:loop(\s|$)/.test(text)) return
-  const root = await findRoot($, await $.clock.now())
-  if (!root || !(await $.fs.exists(`${root}/.claude/auto`))) return
-  const id = await $.session.id()
-  if ((await readText($, `${root}/.claude/auto/dispatcher`))?.trim() !== id) await $.fs.write(`${root}/.claude/auto/dispatcher`, `${id}\n`)
+  const m = /^\s*\/task:loop(?:\s+(.*))?$/s.exec(text)
+  if (!m) return
+  const now = await $.clock.now()
+  const root = await findRoot($, now)
+  // No `.claude/auto` yet is the normal first run (it is gitignored, so a fresh clone lacks it): write creates it.
+  if (!root) return
+  const base = `${root}/.claude/auto`
+  const [id, owner, files] = await Promise.all([$.session.id(), readText($, `${base}/dispatcher`), readPool($, root)])
+  const loop = buildSnapshot(root, files, now).loop
+  switch (dispatcherClaim({ owner, me: id, args: m[1] ?? '', loop })) {
+    case 'claim':
+      await $.fs.write(`${base}/dispatcher`, `${id}\n`)
+      return
+    case 'pending':
+      await $.fs.write(`${base}/dispatcher-pending`, `${id} ${now}\n`)
+      return
+  }
+}
+
+/** A pending claim of this session becomes the record once its own `/task:loop` wrote a START. */
+async function promotePendingClaim($: EngineInterface) {
+  const now = await $.clock.now()
+  const root = await findRoot($, now)
+  if (!root) return
+  const base = `${root}/.claude/auto`
+  const pending = (await readText($, `${base}/dispatcher-pending`))?.trim().split(/\s+/)
+  if (!pending?.[0]) return
+  const [id, runLog] = await Promise.all([$.session.id(), readText($, `${base}/run.log`)])
+  if (pending[0] !== id) return
+  const since = Number(pending[1])
+  if (!Number.isFinite(since)) return
+  if (pendingClaimDue(parseRunLog(runLog), since)) await $.fs.write(`${base}/dispatcher`, `${id}\n`)
+  // Due or not, one turn decides it: a /task:loop that did not write its START by the end of its turn failed its checks.
+  await $.fs.write(`${base}/dispatcher-pending`, '')
 }
 
 /**
@@ -1123,6 +1159,14 @@ let pluginOptions: PluginOptions = {}
 let clearPending = false
 let clearing = false
 
+/** The project root when this session is the loop's recorded dispatcher; the heartbeat gate needs nothing more. */
+async function heartbeatRoot($: EngineInterface, now: number): Promise<string | null> {
+  const root = await findRoot($, now)
+  if (!root) return null
+  const [dispatcher, id] = await Promise.all([readText($, `${root}/.claude/auto/dispatcher`), $.session.id()])
+  return dispatcher?.trim() && dispatcher.trim() === id ? root : null
+}
+
 /** The pool as it reads now, and whether this session is the loop's recorded dispatcher; null without a pool. */
 async function dispatcherState($: EngineInterface, now: number): Promise<{ snap: Snapshot; isDispatcher: boolean } | null> {
   const root = await findRoot($, now)
@@ -1208,6 +1252,33 @@ export const register: Register = (on, options) => {
     return { text: canDock ? L.openedDock : L.openedInline }
   })
 
+  /**
+   * Heartbeat gate: the loop's cron prompt is judged by tick.sh before any
+   * model request. NOOP is dropped, so an idle heartbeat costs nothing and adds
+   * nothing to the conversation; WARM and ACT go through, and the dispatcher's
+   * own tick.sh run in that turn reads the verdict cached here. Another
+   * session, a prompt the person typed and a failed call all pass untouched.
+   */
+  on('prompt.submit', async ($, e, next) => {
+    // Queued behind a running turn: judged now it would be stale by the time it runs, and tick.sh
+    // may rewrite current while the dispatcher writes it. Let it through to be judged in its own turn.
+    if (!isHeartbeatPrompt(e.origin, e.text) || e.turnId) return next(e)
+    const now = await $.clock.now()
+    const root = await heartbeatRoot($, now).catch(() => null)
+    if (!root) return next(e)
+    const tick = await $.process.run(['bash', `${$.plugin.root}/skills/loop/tick.sh`], {
+      cwd: root,
+      env: { TASK_TICK_FROM_HOOK: '1' },
+      timeoutMs: TICK_TIMEOUT_MS,
+    }).catch(() => null)
+    if (!tick) return next(e)
+    // Only a drop is the hook's to make. The engine runs a scheduled prompt as stored (a rewritten text does
+    // not reach the model), so WARM and ACT go on as they came: the prompt has the dispatcher run tick.sh,
+    // which hands back the verdict cached here instead of judging the beat twice.
+    if (heartbeatGate(tick.exitCode, tick.stdout) === 'drop') return { drop: heartbeatQuiet(tick.stdout) }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('turn.start', async ($, e, next) => {
     ensureTicking($)
     if (!(e as { agentId?: string }).agentId) await claimDispatcher($, e.text).catch(() => undefined)
@@ -1218,6 +1289,7 @@ export const register: Register = (on, options) => {
   on('turn.complete', async ($, e, next) => {
     // Cleared before the answer settles: the next prompt starts its own turn.
     await turnEnded($, e.turnId, e.agentId).catch(() => undefined)
+    if (!e.agentId) await promotePendingClaim($).catch(() => undefined)
     const ran = await next(e)
     if (!e.agentId) clearPending = true
     ensureTicking($)
@@ -1253,6 +1325,13 @@ export const register: Register = (on, options) => {
   })
 
   // `开始` / `继续` reach the loop through the Skill tool rather than a typed /task:loop: that names the dispatcher too.
+  // A typed `/task:loop` reaches turn.start already expanded into the skill's text, and never passes the Skill
+  // tool: the slash command itself is where the person's session becomes the dispatcher.
+  on('command.run', { command: 'task:loop' }, async ($, e, next) => {
+    await claimDispatcher($, `/task:loop ${e.args}`).catch(() => undefined)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
     const input = e as unknown as { skill?: unknown; args?: unknown }
     if (!e.agentId && input.skill === 'task:loop') {
